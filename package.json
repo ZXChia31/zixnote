@@ -1,0 +1,21 @@
+{
+  "name": "zixnote",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": "24.x"
+  },
+  "workspaces": [
+    "frontend",
+    "backend"
+  ],
+  "scripts": {
+    "dev": "concurrently --kill-others --success all --names api,web \"npm run dev --workspace zixnote-backend\" \"npm run dev --workspace zixnote-frontend\"",
+    "build": "npm run build --workspace zixnote-frontend",
+    "start": "npm start --workspace zixnote-backend"
+  },
+  "devDependencies": {
+    "concurrently": "^9.2.1"
+  }
+}
