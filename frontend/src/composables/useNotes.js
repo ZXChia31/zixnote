@@ -11,22 +11,63 @@ export function useNotes(api = notesApi) {
   const problem = ref('')
   const loading = ref(false)
   const mutating = ref(false)
-  const busy = computed(() => loading.value || mutating.value)
+  const workspaceLoading = ref(false)
+  const workspaceReady = ref(false)
+  const workspaceProblem = ref('')
+  const workspaceVersion = ref(0)
+  const busy = computed(() => workspaceLoading.value || loading.value || mutating.value)
+  let context
+  let initialising
+
+  async function openWorkspace() {
+    try {
+      const workspace = await api.bootstrap()
+      if (context !== workspace.context) workspaceVersion.value++
+      context = workspace.context
+      workspaceReady.value = true
+      return true
+    } catch (error) {
+      workspaceProblem.value = error.message
+      return false
+    }
+  }
+
+  function initialiseWorkspace() {
+    if (initialising) return initialising
+    if (workspaceReady.value) return Promise.resolve(true)
+    workspaceLoading.value = true
+    workspaceProblem.value = ''
+    initialising = openWorkspace().finally(() => {
+      workspaceLoading.value = false
+      initialising = undefined
+    })
+    return initialising
+  }
+
+  function loseWorkspace(error) {
+    if (error.uncertain || !['WORKSPACE_REQUIRED', 'WORKSPACE_CHANGED'].includes(error.code)) return
+    notes.value = []
+    loaded.value = false
+    problem.value = ''
+    workspaceProblem.value = error.message
+    workspaceReady.value = false
+  }
 
   function forget(id) {
     notes.value = notes.value.filter(note => note.id !== id)
   }
 
   async function refresh() {
-    if (busy.value) return false
+    if (busy.value || !workspaceReady.value) return false
     loading.value = true
     problem.value = ''
     try {
-      notes.value = (await api.list()).sort(newestFirst)
+      notes.value = (await api.list(context)).sort(newestFirst)
       loaded.value = true
       return true
     } catch (error) {
       problem.value = error.message
+      loseWorkspace(error)
       return false
     } finally {
       loading.value = false
@@ -34,12 +75,14 @@ export function useNotes(api = notesApi) {
   }
 
   async function save(id, draft) {
+    if (!workspaceReady.value || busy.value) throw new Error('The guest workspace is not ready for a save.')
     mutating.value = true
     try {
-      const confirmed = id === null ? await api.create(draft) : await api.update(id, draft)
+      const confirmed = id === null ? await api.create(draft, context) : await api.update(id, draft, context)
       notes.value = [...notes.value.filter(note => note.id !== confirmed.id), confirmed].sort(newestFirst)
       return confirmed
     } catch (error) {
+      loseWorkspace(error)
       if (id !== null && error.code === 'NOTE_NOT_FOUND' && !error.uncertain) forget(id)
       throw error
     } finally {
@@ -48,11 +91,13 @@ export function useNotes(api = notesApi) {
   }
 
   async function remove(id) {
+    if (!workspaceReady.value || busy.value) throw new Error('The guest workspace is not ready for deletion.')
     mutating.value = true
     try {
-      await api.remove(id)
+      await api.remove(id, context)
       forget(id)
     } catch (error) {
+      loseWorkspace(error)
       if (error.code === 'NOTE_NOT_FOUND' && !error.uncertain) forget(id)
       throw error
     } finally {
@@ -60,5 +105,8 @@ export function useNotes(api = notesApi) {
     }
   }
 
-  return { notes, loaded, problem, loading, mutating, busy, refresh, save, remove }
+  return {
+    notes, loaded, problem, loading, mutating, busy, refresh, save, remove,
+    workspaceLoading, workspaceReady, workspaceProblem, workspaceVersion, initialiseWorkspace,
+  }
 }

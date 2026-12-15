@@ -1,18 +1,24 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { validateNote } from '../../shared/noteRules.js'
+import brandMark from './assets/zixnote.svg'
 import ConfirmDialog from './components/ConfirmDialog.vue'
 import NoteCard from './components/NoteCard.vue'
 import NoteEditor from './components/NoteEditor.vue'
 import { useNotes } from './composables/useNotes.js'
 
-const { notes, loaded, problem, loading, mutating, busy, refresh, save, remove } = useNotes()
+const {
+  notes, loaded, problem, loading, mutating, busy, refresh, save, remove,
+  workspaceLoading, workspaceReady, workspaceProblem, workspaceVersion, initialiseWorkspace,
+} = useNotes()
 const newButton = ref(null)
+const workspaceButton = ref(null)
 const editor = ref(null)
 const confirmation = ref(null)
 const announcement = ref('')
 const draft = ref(null)
 const editingId = ref(null)
+const draftVersion = ref(0)
 const editorError = ref(null)
 const saveAsNew = ref(false)
 const creationNeedsRefresh = ref(false)
@@ -23,6 +29,7 @@ const deleteNeedsRefresh = ref(false)
 const editorNeedsRefresh = computed(() => editingId.value === null
   ? creationNeedsRefresh.value
   : updateNeedsRefresh.value)
+const draftFromOtherWorkspace = computed(() => draft.value !== null && draftVersion.value !== workspaceVersion.value)
 
 const original = ref(null)
 let editorOpener
@@ -46,19 +53,45 @@ async function refreshCollection() {
   return success
 }
 
-onMounted(refreshCollection)
+async function startWorkspace() {
+  if (busy.value || workspaceReady.value) return
+  const previousVersion = workspaceVersion.value
+  if (!await initialiseWorkspace()) return
+  if (previousVersion && workspaceVersion.value !== previousVersion) {
+    creationNeedsRefresh.value = false
+    updateNeedsRefresh.value = false
+  }
+  if (draft.value) {
+    if (editorNeedsRefresh.value && !draftFromOtherWorkspace.value) {
+      await refreshForEditor()
+      return
+    }
+    editorError.value = { message: draftFromOtherWorkspace.value
+      ? 'This is a different workspace. Your draft is still here. Choose to use it as a new note before saving.'
+      : 'Your workspace reopened. Your draft is still here.' }
+  }
+  await refreshCollection()
+}
+
+onMounted(startWorkspace)
+watch(workspaceReady, ready => {
+  if (ready) return
+  if (deleting.value) closeDelete(false)
+  else if (!draft.value) void focusAfterDialog(null)
+})
 
 async function focusAfterDialog(opener) {
   await nextTick()
-  const destination = opener?.isConnected && !opener.disabled ? opener : newButton.value
+  const destination = opener?.isConnected && !opener.disabled ? opener : newButton.value ?? workspaceButton.value
   destination?.focus()
 }
 
 async function openEditor(event, note) {
-  if (busy.value) return
+  if (busy.value || !workspaceReady.value) return
   announcement.value = ''
   editorOpener = event.currentTarget
   editingId.value = note?.id ?? null
+  draftVersion.value = workspaceVersion.value
   original.value = { title: note?.title ?? '', content: note?.content ?? '' }
   draft.value = { ...original.value }
   editorError.value = null
@@ -108,6 +141,8 @@ async function refreshForEditor() {
 }
 
 function convertDraft() {
+  if (busy.value || !workspaceReady.value) return
+  draftVersion.value = workspaceVersion.value
   editingId.value = null
   original.value = { title: '', content: '' }
   saveAsNew.value = false
@@ -115,7 +150,8 @@ function convertDraft() {
 }
 
 async function submit() {
-  if (busy.value || editorNeedsRefresh.value || saveAsNew.value || !draft.value) return
+  if (busy.value || !workspaceReady.value || editorNeedsRefresh.value || saveAsNew.value
+      || draftFromOtherWorkspace.value || !draft.value) return
   const result = validateNote(draft.value)
   if (result.error) {
     await showEditorError(result.error)
@@ -144,7 +180,7 @@ async function submit() {
 }
 
 async function openDelete(event, note) {
-  if (busy.value) return
+  if (busy.value || !workspaceReady.value) return
   announcement.value = ''
   deleteOpener = event.currentTarget
   deleting.value = note
@@ -177,7 +213,7 @@ async function refreshForDelete() {
 }
 
 async function confirmDelete() {
-  if (busy.value || deleteNeedsRefresh.value || !deleting.value) return
+  if (busy.value || !workspaceReady.value || deleteNeedsRefresh.value || !deleting.value) return
   deleteError.value = ''
   try {
     await remove(deleting.value.id)
@@ -189,7 +225,7 @@ async function confirmDelete() {
       deleteError.value = `${error.message} Deletion could not be confirmed. Refresh notes to check.`
     } else if (error.code === 'NOTE_NOT_FOUND') {
       await refreshCollection()
-      closeDelete(false)
+      if (deleting.value) closeDelete(false)
       announcement.value = 'The note no longer exists.'
     } else {
       deleteError.value = error.message
@@ -200,26 +236,45 @@ async function confirmDelete() {
 
 <template>
   <header class="site-header">
-    <div class="shell brand"><span class="brand-mark" aria-hidden="true">Z</span> Zixnote</div>
+    <div class="shell brand">
+      <img :src="brandMark" width="36" height="36" alt="" />
+      <span>Zixnote</span>
+    </div>
   </header>
 
-  <main class="shell">
-    <p class="demo-notice"><strong>Shared public demo.</strong> Anyone using this app can view, edit or delete shared notes. Use sample content only.</p>
-
-    <div class="page-heading">
-      <div>
-        <h1>Notes</h1>
-        <p v-if="loaded" class="note-count">{{ notes.length }} {{ notes.length === 1 ? 'note' : 'notes' }}</p>
-      </div>
-      <div class="actions">
-        <button type="button" class="button" :disabled="busy" @click="refreshCollection">Refresh</button>
-        <button ref="newButton" type="button" class="button primary" :disabled="busy" @click="openEditor($event)">
-          <span aria-hidden="true">+</span> New note
+  <main class="shell workspace">
+    <section class="workspace-intro" aria-labelledby="workspace-title">
+      <div class="page-heading">
+        <div class="page-copy">
+          <p class="eyebrow">Guest workspace</p>
+          <h1 id="workspace-title">Your notes.</h1>
+          <p class="workspace-description">A space for ideas, everyday lists and quick drafts.</p>
+        </div>
+        <div v-if="workspaceReady" class="actions">
+          <button type="button" class="button" :disabled="busy" @click="refreshCollection">
+            <svg class="button-icon" aria-hidden="true" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M16.5 4.5v4h-4m4-.2A6.8 6.8 0 1 0 17 12" />
+            </svg>
+            Refresh
+          </button>
+          <button ref="newButton" type="button" class="button primary" :disabled="busy" @click="openEditor($event)">
+            <svg class="button-icon" aria-hidden="true" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round">
+              <path d="M10 4.5v11m-5.5-5.5h11" />
+            </svg>
+            New note
+          </button>
+        </div>
+        <button v-else ref="workspaceButton" type="button" class="button primary" :disabled="busy" @click="startWorkspace">
+          {{ workspaceLoading ? 'Opening…' : 'Open guest workspace' }}
         </button>
       </div>
-    </div>
+      <p class="workspace-note">Notes are linked to this browser. Clearing site cookies may remove access. Other browsers and devices open separate workspaces.</p>
+    </section>
 
+    <p v-if="loaded" class="note-count">{{ notes.length }} {{ notes.length === 1 ? 'note' : 'notes' }}</p>
     <p role="status" class="visually-hidden">{{ announcement }}</p>
+    <p v-if="workspaceLoading" role="status" class="load-message">Opening guest workspace…</p>
+    <p v-else-if="workspaceProblem" role="alert" class="error-message">{{ workspaceProblem }}</p>
     <p v-if="loading" role="status" class="load-message">{{ loaded ? 'Refreshing notes…' : 'Loading notes…' }}</p>
     <p v-if="problem" role="alert" class="error-message">
       {{ loaded ? 'Could not refresh saved notes.' : 'Could not load saved notes.' }} {{ problem }}
@@ -228,8 +283,15 @@ async function confirmDelete() {
       <NoteCard v-for="note in notes" :key="note.id" :note="note" :busy="busy" @edit="openEditor" @delete="openDelete" />
     </ul>
     <section v-else-if="loaded && !loading && !problem" class="empty-state">
-      <h2>No notes yet</h2>
-      <p>Create a note to add it to the shared list.</p>
+      <svg class="empty-icon" aria-hidden="true" viewBox="0 0 36 36" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M9 5.5h12l6 6v19H9a2 2 0 0 1-2-2v-21a2 2 0 0 1 2-2Z" />
+        <path d="M21 5.5v6h6m-15 6h10m-10 5h7" />
+      </svg>
+      <div>
+        <h2>No notes yet</h2>
+        <p>Create your first note to get started.</p>
+        <button type="button" class="button primary" @click="openEditor($event)">New note</button>
+      </div>
     </section>
   </main>
 
@@ -241,11 +303,15 @@ async function confirmDelete() {
     :busy="busy"
     :saving="mutating"
     :needs-refresh="editorNeedsRefresh"
-    :missing="saveAsNew"
+    :missing="saveAsNew || draftFromOtherWorkspace"
+    :workspace-ready="workspaceReady"
+    :workspace-loading="workspaceLoading"
+    :workspace-problem="workspaceProblem"
     @cancel="cancelEditor"
     @save="submit"
     @refresh="refreshForEditor"
     @convert="convertDraft"
+    @open-workspace="startWorkspace"
   />
   <ConfirmDialog
     ref="confirmation"

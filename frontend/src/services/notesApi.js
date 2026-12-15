@@ -2,7 +2,10 @@ const definiteRejections = {
   VALIDATION_ERROR: 400,
   INVALID_JSON: 400,
   INVALID_ID: 400,
+  WORKSPACE_REQUIRED: 401,
+  ORIGIN_NOT_ALLOWED: 403,
   NOTE_NOT_FOUND: 404,
+  WORKSPACE_CHANGED: 409,
   PAYLOAD_TOO_LARGE: 413,
   UNSUPPORTED_MEDIA_TYPE: 415,
 }
@@ -28,16 +31,20 @@ class NotesApiError extends Error {
 }
 
 export function createNotesApi(fetchRequest = globalThis.fetch, timeoutMs = 20_000) {
-  async function send(path, { method = 'GET', body, status, accepts } = {}) {
+  async function send(path, { method = 'GET', body, context, status, accepts } = {}) {
     const write = method !== 'GET'
     const controller = new AbortController()
     const timer = setTimeout(() => controller.abort(), timeoutMs)
 
     try {
-      const response = await fetchRequest(`/api/notes${path}`, {
+      const headers = {}
+      if (body !== undefined) headers['Content-Type'] = 'application/json'
+      if (context) headers['X-Zixnote-Workspace-Context'] = context
+      const response = await fetchRequest(`/api${path}`, {
         method,
         signal: controller.signal,
-        headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        headers,
         body: body === undefined ? undefined : JSON.stringify(body),
       })
       if (response.status === status && status === 204) return
@@ -49,7 +56,7 @@ export function createNotesApi(fetchRequest = globalThis.fetch, timeoutMs = 20_0
       const error = data?.error
       if (response.status >= 400 && typeof error?.code === 'string' && typeof error.message === 'string') {
         const expectedStatus = definiteRejections[error.code]
-        const definite = expectedStatus === response.status && (error.code !== 'NOTE_NOT_FOUND' || path !== '')
+        const definite = expectedStatus === response.status && (error.code !== 'NOTE_NOT_FOUND' || path.startsWith('/notes/'))
         if (definite || expectedStatus === undefined) {
           throw new NotesApiError(error.message, {
             code: error.code,
@@ -71,20 +78,24 @@ export function createNotesApi(fetchRequest = globalThis.fetch, timeoutMs = 20_0
   }
 
   return {
-    list: () => send('', {
-      status: 200,
+    bootstrap: () => send('/workspace', {
+      method: 'POST', body: {}, status: 200,
+      accepts: data => typeof data?.context === 'string' && /^[A-Za-z0-9_-]{43}$/u.test(data.context),
+    }),
+    list: context => send('/notes', {
+      context, status: 200,
       accepts: notes => Array.isArray(notes) && notes.every(isNote)
         && new Set(notes.map(note => note.id)).size === notes.length,
     }),
-    get: id => send(`/${id}`, { status: 200, accepts: note => isNote(note) && note.id === id }),
-    create: note => send('', {
-      method: 'POST', body: note, status: 201,
+    get: (id, context) => send(`/notes/${id}`, { context, status: 200, accepts: note => isNote(note) && note.id === id }),
+    create: (note, context) => send('/notes', {
+      method: 'POST', body: note, context, status: 201,
       accepts: (created, response) => isNote(created) && response.headers.get('location') === `/api/notes/${created.id}`,
     }),
-    update: (id, note) => send(`/${id}`, {
-      method: 'PUT', body: note, status: 200, accepts: updated => isNote(updated) && updated.id === id,
+    update: (id, note, context) => send(`/notes/${id}`, {
+      method: 'PUT', body: note, context, status: 200, accepts: updated => isNote(updated) && updated.id === id,
     }),
-    remove: id => send(`/${id}`, { method: 'DELETE', status: 204 }),
+    remove: (id, context) => send(`/notes/${id}`, { method: 'DELETE', context, status: 204 }),
   }
 }
 

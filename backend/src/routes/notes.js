@@ -1,53 +1,31 @@
 import express from 'express'
-import { apiError, isDatabaseUnavailable, storageUnavailable } from '../middleware/errors.js'
+import { apiError } from '../middleware/errors.js'
+import { json, requireEmptyBody, requireJson } from '../middleware/json.js'
 import { noteBody, noteId } from '../validation.js'
 
 const fields = 'id, title, content, created_at, updated_at'
-const utf8 = new TextDecoder('utf-8', { fatal: true })
-
-const json = express.json({
-  limit: 128 * 1024,
-  strict: false,
-  inflate: false,
-  verify(_req, _res, bytes) {
-    utf8.decode(bytes)
-  },
-})
-
-function requireJson(req, _res, next) {
-  const [mediaType, ...options] = (req.get('Content-Type') ?? '').toLowerCase().split(';')
-  const charset = options.find(option => /^\s*charset\s*=/u.test(option))
-  if (mediaType.trim() !== 'application/json' || (charset && !/^\s*charset\s*=\s*(utf-8|"utf-8")\s*$/u.test(charset))) {
-    throw apiError(415, 'UNSUPPORTED_MEDIA_TYPE', 'Send uncompressed UTF-8 application/json.')
-  }
-  next()
-}
 
 function found(rows) {
   if (!rows.length) throw apiError(404, 'NOTE_NOT_FOUND', 'This note no longer exists.')
   return rows[0]
 }
 
-export function notesRoutes(db) {
+export function notesRoutes(query, guests) {
   const router = express.Router()
 
-  async function query(sql, parameters) {
-    if (!db) throw storageUnavailable()
-    try {
-      return await db.query(sql, parameters)
-    } catch (error) {
-      if (isDatabaseUnavailable(error)) throw storageUnavailable()
-      throw error
-    }
-  }
-
   router.get('/health', async (_req, res) => {
-    await query('SELECT id FROM public.notes LIMIT 1')
+    await query(`SELECT g.id, g.token_hash, g.expires_at, n.workspace_id, n.id, n.title, n.content, n.created_at, n.updated_at
+      FROM public.guest_workspaces g CROSS JOIN public.workspace_notes n LIMIT 0`)
     res.json({ status: 'ok' })
   })
 
-  router.get('/notes', async (_req, res) => {
-    const { rows } = await query(`SELECT ${fields} FROM public.notes ORDER BY updated_at DESC, id DESC`)
+  router.use('/notes', guests.checkOrigin, guests.requireWorkspace)
+
+  router.get('/notes', async (req, res) => {
+    const { rows } = await query(
+      `SELECT ${fields} FROM public.workspace_notes WHERE workspace_id = $1 ORDER BY updated_at DESC, id DESC`,
+      [req.workspaceId],
+    )
     res.json(rows)
   })
 
@@ -57,15 +35,17 @@ export function notesRoutes(db) {
   })
 
   router.get('/notes/:id', async (req, res) => {
-    const { rows } = await query(`SELECT ${fields} FROM public.notes WHERE id = $1`, [req.noteId])
+    const { rows } = await query(
+      `SELECT ${fields} FROM public.workspace_notes WHERE id = $1 AND workspace_id = $2`, [req.noteId, req.workspaceId],
+    )
     res.json(found(rows))
   })
 
   router.post('/notes', requireJson, json, async (req, res) => {
     const { title, content } = noteBody(req.body)
     const { rows: [note] } = await query(
-      `INSERT INTO public.notes (title, content) VALUES ($1, $2) RETURNING ${fields}`,
-      [title, content],
+      `INSERT INTO public.workspace_notes (workspace_id, title, content) VALUES ($1, $2, $3) RETURNING ${fields}`,
+      [req.workspaceId, title, content],
     )
     res.location(`/api/notes/${note.id}`).status(201).json(note)
   })
@@ -73,15 +53,17 @@ export function notesRoutes(db) {
   router.put('/notes/:id', requireJson, json, async (req, res) => {
     const { title, content } = noteBody(req.body)
     const { rows } = await query(
-      `UPDATE public.notes SET title = $1, content = $2, updated_at = CURRENT_TIMESTAMP
-       WHERE id = $3 RETURNING ${fields}`,
-      [title, content, req.noteId],
+      `UPDATE public.workspace_notes SET title = $1, content = $2, updated_at = CURRENT_TIMESTAMP
+       WHERE id = $3 AND workspace_id = $4 RETURNING ${fields}`,
+      [title, content, req.noteId, req.workspaceId],
     )
     res.json(found(rows))
   })
 
-  router.delete('/notes/:id', async (req, res) => {
-    const { rows } = await query('DELETE FROM public.notes WHERE id = $1 RETURNING id', [req.noteId])
+  router.delete('/notes/:id', requireEmptyBody, async (req, res) => {
+    const { rows } = await query(
+      'DELETE FROM public.workspace_notes WHERE id = $1 AND workspace_id = $2 RETURNING id', [req.noteId, req.workspaceId],
+    )
     found(rows)
     res.status(204).end()
   })

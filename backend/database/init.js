@@ -14,7 +14,7 @@ try {
 if (pool) {
   try {
     await initialiseSchema(pool)
-    console.log('The public.notes schema was initialised and verified.')
+    console.log('The legacy and guest workspace schemas were initialised and verified.')
   } catch {
     console.error('Schema initialisation or verification failed. Check database access, privileges and schema compatibility.')
     process.exitCode = 1

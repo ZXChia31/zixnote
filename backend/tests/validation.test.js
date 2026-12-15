@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { verifySchema } from '../database/schema.js'
+import { verifyGuestSchema, verifySchema } from '../database/schema.js'
 import { countCodePoints, validateNote } from '../../shared/noteRules.js'
 import { databaseTarget, directDatabaseUrl, testDatabaseUrl } from '../src/config.js'
 import { createPool } from '../src/db.js'
+import { guestPolicy } from '../src/guestSessions.js'
 import { noteId } from '../src/validation.js'
 
 test('normalises multilingual titles and preserves content exactly', () => {
@@ -97,6 +98,23 @@ test('requires a separately identified test endpoint and rejects known environme
   assert.throws(() => testDatabaseUrl({ ...environment, PRODUCTION_DATABASE_URL: pooled }), /separate from development/u)
 })
 
+test('guest policy requires canonical origins for its explicit security mode', () => {
+  const local = guestPolicy()
+  assert.equal(local.secure, false)
+  assert.ok(local.origins.has('http://localhost:5173'))
+  assert.ok(local.origins.has('http://127.0.0.1:3001'))
+  assert.equal(local.origins.has('http://zixnote.netlify.app'), false)
+  const hosted = guestPolicy({ mode: 'https', origins: 'https://one.example.net, https://two.example.net' })
+  assert.equal(hosted.secure, true)
+  assert.equal(hosted.cookieName, '__Host-zixnote-guest')
+  assert.deepEqual([...hosted.origins], ['https://one.example.net', 'https://two.example.net'])
+  for (const settings of [
+    { mode: 'auto' }, { mode: 'https' }, { mode: 'https', origins: 'http://one.example.net' },
+    { mode: 'https', origins: 'https://one.example.net/' }, { origins: 'http://one.example.net' },
+    { origins: 'http://localhost:5173, *' },
+  ]) assert.throws(() => guestPolicy(settings), /ZIXNOTE_GUEST/u)
+})
+
 test('rejects incompatible schema metadata even when the table exists', async () => {
   const column = (name, type, metadata) => ({
     column_name: name, data_type: type, is_nullable: 'NO', ...metadata,
@@ -128,4 +146,29 @@ test('rejects incompatible schema metadata even when the table exists', async ()
     verifySchema(catalogue(columns, [...constraints.slice(0, -1), { ...constraints.at(-1), valid: false }])),
     /constraints/u,
   )
+
+  const workspaceColumns = [
+    column('id', 'uuid'), column('token_hash', 'bytea'),
+    column('created_at', 'timestamp with time zone', { datetime_precision: 0, column_default: 'now()' }),
+    column('expires_at', 'timestamp with time zone', { datetime_precision: 0 }),
+  ]
+  const workspaceConstraints = [
+    constraints[0],
+    { type: 'u', valid: true, definition: 'UNIQUE (token_hash)' },
+    { type: 'c', valid: true, expression: '(octet_length(token_hash) = 32)' },
+    { type: 'c', valid: true, expression: '(expires_at > created_at)' },
+  ]
+  function guestCatalogue({ foreign_key = true, retrieval_index = true, guestConstraints = workspaceConstraints } = {}) {
+    return { async query(sql, values) {
+      if (!values) return { rows: [{ foreign_key, retrieval_index }] }
+      if (sql.includes('information_schema.columns')) {
+        return { rows: values[0] === 'guest_workspaces' ? workspaceColumns : [...columns, column('workspace_id', 'uuid')] }
+      }
+      return { rows: values[0] === 'public.guest_workspaces' ? guestConstraints : constraints }
+    } }
+  }
+  await verifyGuestSchema(guestCatalogue())
+  await assert.rejects(verifyGuestSchema(guestCatalogue({ foreign_key: false })), /ownership/u)
+  await assert.rejects(verifyGuestSchema(guestCatalogue({ retrieval_index: false })), /retrieval index/u)
+  await assert.rejects(verifyGuestSchema(guestCatalogue({ guestConstraints: workspaceConstraints.slice(0, -1) })), /workspace constraints/u)
 })
