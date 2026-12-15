@@ -3,6 +3,8 @@ import { defineConfig } from 'vite'
 
 export default defineConfig({
   plugins: [vue()],
+  envDir: false,
+  publicDir: false,
   server: {
     port: 5173,
     strictPort: true,

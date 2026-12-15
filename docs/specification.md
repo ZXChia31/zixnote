@@ -12,11 +12,15 @@ Delivery requires a complete publicly deployed application and working live URL,
 - Use Vue 3 with Composition API, `<script setup>`, JavaScript ES modules, Vite and custom responsive CSS. Use relative API URLs and portable shared JavaScript note rules.
 - Use Node.js 24 LTS and Express 5. Share one `createApp({ db })` factory across the conventional local HTTP server and the eventual serverless adapter. Use PostgreSQL through `pg` and parameterised SQL.
 - Isolate development, test and production databases. Use the Neon pooled endpoint in `DATABASE_URL` for runtime and a direct connection in `DATABASE_URL_DIRECT` for non-destructive schema initialisation. Reserve `TEST_DATABASE_URL` for the isolated test database. Resolve any future local `.env` loading relative to the repository root. Inject hosted credentials through the platform's environment settings and keep real environment files out of Git.
-- Primary deployment is a Netlify static frontend and Netlify Function running Express via `serverless-http`, with Neon PostgreSQL. Prefer Ohio subject to actual platform availability. Fallback is Render using the same conventional Express app and Neon. Netlify, Neon and `pg` deployment compatibility remains unverified. Prove it with an early deployed vertical slice before completing feature development. Paid services or other expenditure require explicit authorisation.
+- Primary deployment is a Netlify static frontend and Netlify Function running Express via `serverless-http`, with Neon PostgreSQL. Prefer Ohio subject to platform availability. Fallback is Render using the same conventional Express app and Neon. Hosted routing, bundling and database connectivity remain pending. The owner authorised completing the local release candidate before the deployed feasibility milestone. Paid services require explicit authorisation.
+
+The explicit local server and schema command load the repository-root `.env` when present. Existing process environment variables take precedence. The local server listens on `HOST=127.0.0.1` and `PORT=3000` unless configured otherwise. Vite uses strict port 5173 and proxies to 127.0.0.1:3000. Netlify receives runtime settings from its environment. Tests that access PostgreSQL require `TEST_DATABASE_URL`, `TEST_DATABASE_HOST` and `TEST_DATABASE_NAME` and verify the live database name before writing. The default test command is credential-independent.
+
+Runtime uses one lazy pool per process or warm function instance. The initial pool limits are two connections, 10 seconds idle, eight seconds for connection acquisition or establishment and five seconds for client-side queries. Database URLs use verified TLS. The installed pg driver supports optional SCRAM channel binding, so a URL requiring strict enforcement fails configuration rather than silently falling back. A client timeout can leave a write outcome uncertain.
 
 ## Data model and validation
 
-The eventual `notes` table uses the following PostgreSQL schema.
+The `public.notes` table uses the following PostgreSQL schema.
 
 | Column | Definition |
 | --- | --- |
@@ -26,12 +30,12 @@ The eventual `notes` table uses the following PostgreSQL schema.
 | `created_at` | `TIMESTAMPTZ(3) NOT NULL DEFAULT now()` |
 | `updated_at` | `TIMESTAMPTZ(3) NOT NULL DEFAULT now()` |
 
-Apply basic database constraints for non-empty title and content and a 10,000-character maximum for content. The backend owns the complete policy and refreshes `updated_at` on update. Duplicate titles are allowed.
+The SQL checks trimmed title length, non-empty space-trimmed content and a 10,000-character content maximum. The backend owns the stricter Unicode policy and refreshes `updated_at` using PostgreSQL's current timestamp. Duplicate titles are allowed. `npm run db:init` requires a direct URL, checks any supplied pooled target for consistency and verifies the existing or new table's essential column and constraint metadata in the same transaction.
 
-- Title must be a string of 1–120 Unicode code points after trimming. Reject line breaks in titles and store the trimmed value.
+- Title must be a string of 1–120 Unicode code points after ECMAScript `trim()`. Reject CR, LF, VT, FF, NEL, U+2028 and U+2029 remaining in the normalised title. Store the trimmed value.
 - Content must be a string of at most 10,000 Unicode code points and contain at least one non-whitespace character. Preserve meaningful whitespace and line breaks.
 - Reject NUL, malformed Unicode, incorrect types and unexpected request properties. Use the same Unicode code-point counting rules on the frontend and backend.
-- IDs must be positive decimal integers from 1 to 2,147,483,647. Limit JSON request bodies to 128 KiB. GET and DELETE require no JSON request body.
+- IDs are ASCII decimal digits representing 1 to 2,147,483,647. Leading zeroes are accepted. POST and PUT require uncompressed UTF-8 `application/json` with a 128 KiB body limit. GET and DELETE require no body.
 
 ## REST API
 
@@ -44,21 +48,20 @@ Every note representation contains `id`, `title`, `content`, `created_at` and `u
 | `POST /api/notes` | 201 with the created note and a `Location` header pointing to it |
 | `PUT /api/notes/:id` | 200 with the updated note. Both title and content are required |
 | `DELETE /api/notes/:id` | 204 with an empty body |
-| `GET /api/health` | 200 only when the notes table is accessible, otherwise 503 |
+| `GET /api/health` | 200 with `{"status":"ok"}` after reading the notes table. Known storage or table availability failures return 503 |
 
 Errors use `{ "error": { "code": "...", "message": "...", "field": "..." } }`, with `field` optional.
 
-| Status | Case |
+| Status | Codes |
 | --- | --- |
-| 400 | Malformed JSON, invalid identifier or invalid request data |
-| 404 | Missing note or unknown API route. Unknown API routes return JSON |
-| 413 | Request body exceeds 128 KiB |
-| 415 | Unsupported media type for a request that requires JSON |
-| 500 | Unexpected failure, with a controlled public message |
-| 503 | Service or required storage is unavailable |
-| 429 | Only applicable if rate limiting is actually configured |
+| 400 | `INVALID_JSON`, `INVALID_ID`, `VALIDATION_ERROR` |
+| 404 | `NOTE_NOT_FOUND`, `ROUTE_NOT_FOUND` |
+| 413 | `PAYLOAD_TOO_LARGE` |
+| 415 | `UNSUPPORTED_MEDIA_TYPE` |
+| 500 | `INTERNAL_ERROR` |
+| 503 | `SERVICE_UNAVAILABLE` |
 
-Send `Cache-Control: no-store` on application-generated API responses. Use parameterised SQL and keep internal errors and credentials out of public responses. Note updates use last-write-wins concurrency. Full idempotency protection is outside the assessment scope.
+API responses use `Cache-Control: no-store` and `X-Content-Type-Options: nosniff`. Express disables `X-Powered-By`. SQL parameters carry all user-supplied values. Note updates use last-write-wins concurrency. A response failure after a mutation may leave the outcome uncertain, and an uncertain creation requires a successful list refresh before another attempt.
 
 ## Frontend and reliability
 
@@ -69,36 +72,36 @@ Send `Cache-Control: no-store` on application-generated API responses. Use param
 
 ## Testing and milestones
 
-Use Node.js's built-in test runner and Supertest for meaningful backend coverage, including validation, controlled errors and storage behaviour. Verify durable persistence against real isolated PostgreSQL. Add one meaningful Playwright acceptance journey if practical.
+Use `npm run test:unit` for validation, configuration and API client checks, `npm run test:api` for isolated Express and adapter simulations, and `npm test` for both. `npm run test:integration` is the separate real PostgreSQL suite. See [verification.md](verification.md) for commands, actual evidence and owner acceptance.
 
 1. **M0.6 foundation.** Establish the documents, workspaces, lockfile, shared rules, Vue build and local Express scaffold. Verify startup, API routing, the Vite proxy, static serving and ignored artifacts. Keep database integration, CRUD and deployment outside this milestone.
-2. **Deployable vertical slice.** Establish the minimal isolated real PostgreSQL and API flow, then verify primary platform compatibility with the required deployment authorisation before completing CRUD. Use the approved fallback if needed.
-3. **Feature and delivery work.** Complete note management, responsive accessibility, reliability checks, reproducible instructions, deployment and recruitment submission. Prioritise mandatory criteria, then quality work, then optional enhancements.
+2. **Local release candidate.** Complete note management, validation, accessibility, offline verification, deployment preparation and reproducible instructions. The owner authorised this step ahead of hosted feasibility.
+3. **Owner acceptance and delivery.** Verify real development and isolated test PostgreSQL and the browser, then confirm Netlify platform compatibility when authorised. Use the approved fallback if necessary. Public repository, live URL and designated portal submission are separate delivery gates.
 
 ### Acceptance criteria
 
 | ID | Criterion | Classification | Status |
 | --- | --- | --- | --- |
-| AC01 | Vue frontend | Mandatory | Partial, scaffold |
-| AC02 | JavaScript implementation | Mandatory | Partial, scaffold |
-| AC03 | Responsive interface | Mandatory | Partial, scaffold CSS |
-| AC04 | Express REST API | Mandatory | Partial, health and API fallback |
-| AC05 | Real PostgreSQL storage | Mandatory | Pending |
-| AC06 | Create note | Mandatory | Pending |
-| AC07 | View all notes | Mandatory | Pending |
-| AC08 | Update note | Mandatory | Pending |
-| AC09 | Delete note | Mandatory | Pending |
-| AC10 | Delete confirmation | Mandatory | Pending |
-| AC11 | Complete deployed application | Mandatory delivery | Pending |
-| AC12 | Public working live URL | Mandatory delivery | Pending |
-| AC13 | Public GitHub repository | Mandatory delivery | Pending |
-| AC14 | Complete relevant project files | Mandatory delivery | Partial, scaffold |
-| AC15 | README and reproducible instructions | Mandatory delivery | Partial, scaffold instructions |
-| AC16 | Two or three genuine AI-use examples | Mandatory delivery | Pending |
+| AC01 | Vue frontend | Mandatory | Source reviewed and built. Owner exercised the Vue interface against PostgreSQL |
+| AC02 | JavaScript implementation | Mandatory | Source reviewed. Node.js 24 offline checks and Vue build executed |
+| AC03 | Responsive interface | Mandatory | Owner screenshots show the delete dialog at desktop and 360 × 800. Mobile editor and long-text layout checks pending |
+| AC04 | Express REST API | Mandatory | Audit verified injected HTTP contracts. Owner verified live local and proxied responses |
+| AC05 | Real PostgreSQL storage | Mandatory | Owner verified Neon PostgreSQL schema, independent row readback and isolated integration |
+| AC06 | Create note | Mandatory | Owner verified Vue creation, Unicode round-trip and duplicate titles |
+| AC07 | View all notes | Mandatory | Owner observed HTTP 200 for collection retrieval. Audit verified ordering contract |
+| AC08 | Update note | Mandatory | Owner verified targeted update and timestamp preservation. Browser failure recovery pending |
+| AC09 | Delete note | Mandatory | Owner verified targeted deletion, missing-record 404 and retention of the other row. Browser recovery pending |
+| AC10 | Delete confirmation | Mandatory | Owner screenshots show the selected title and explicit actions. Cancel, Escape, keyboard and focus checks pending |
+| AC11 | Complete deployed application | Mandatory delivery | Pending actual Netlify build, bundle, runtime and live smoke tests |
+| AC12 | Public working live URL | Mandatory delivery | Pending deployment and live URL verification |
+| AC13 | Public GitHub repository | Mandatory delivery | Pending checkpoint and publication |
+| AC14 | Complete relevant project files | Mandatory delivery | Local source, workspace manifests, lockfile, schema, tests and deployment config reviewed. Published contents pending |
+| AC15 | README and reproducible instructions | Mandatory delivery | README and commands reviewed. Final clean installation pending |
+| AC16 | Two or three genuine AI-use examples | Mandatory delivery | Two existing evidence-backed examples retained and reviewed |
 | AC17 | Designated portal submission | Mandatory delivery | Pending |
-| AC18 | Validation and controlled errors | Proposed quality | Partial, limits and scaffold errors |
-| AC19 | Meaningful testing | Proposed quality | Pending application tests |
-| AC20 | Verified durable persistence | Proposed quality | Pending |
-| AC21 | Docker bonus | Optional | Pending, Docker Compose with local PostgreSQL if verified |
-| AC22 | Additional UI enhancements | Optional | Pending, search, alternative sorting, counts and subtle transitions |
-| AC23 | Optional demonstration video | Optional | Pending |
+| AC18 | Validation and controlled errors | Proposed quality | Audit verified offline validation, error and ambiguous-response checks. Browser field feedback and recovery pending |
+| AC19 | Meaningful testing | Proposed quality | Audit executed credential-independent suites. Owner ran the separate PostgreSQL suite. Browser and hosted checks pending |
+| AC20 | Verified durable persistence | Proposed quality | Owner verified committed PostgreSQL rows and independent readback. Application restart and hosted persistence checks pending |
+| AC21 | Docker bonus | Optional | Not implemented in this milestone |
+| AC22 | Additional UI enhancements | Optional | Counts, timestamps and reduced-motion CSS source reviewed. Browser reduced-motion check pending |
+| AC23 | Optional demonstration video | Optional | Not produced |

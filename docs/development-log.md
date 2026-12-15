@@ -23,3 +23,23 @@
 **Final repository evidence.** `git --no-optional-locks status --short --branch --untracked-files=all` showed only the foundation files on `main` with no commits. The environment-file listing contained only the unchanged example. The specification contains all 23 acceptance IDs.
 
 **Remaining scope.** Database connectivity, CRUD, application test suites, deployment and final README AI-use examples remain pending.
+
+## Overnight local release candidate
+
+**Sequence decision.** The overnight brief authorised “completing the local application before the previously planned deployed vertical slice”. The specification now places the local release candidate ahead of real database and hosted feasibility checks. The agent observed the owner's baseline commit `a6588ed` and reused the owner-installed pg, Supertest and serverless-http packages.
+
+**Actual AI output and review.** The brief required “Unicode code-point counting rather than UTF-16 code-unit counting” and exact validation at the shared boundary. The shared counter uses `return [...value].length`, and the validator checks NUL and unmatched surrogates with a Unicode-mode pattern. `npm test` verified exact Unicode boundaries, normalisation and preservation of content. A temporary in-memory copy with the title limit raised to 121 triggered the boundary test's failure. This tests the rule that would prevent accidental disagreement between Vue and Express.
+
+**Corrections during verification.** The first API check for malformed UTF-8 received a validation error because the HTTP client's JSON serializer transformed the supplied buffer. The test now explicitly serialises the raw invalid bytes and verifies the expected `INVALID_JSON` response. Review added a metadata test to catch incompatible identity or unvalidated constraints, accepted catalogue number values in either wire representation, and tightened the prepared real-update assertion to require an advancing timestamp.
+
+**Executed checks.** `npm.cmd ls --all --depth=0` confirmed ownership and versions. `npm test` passed 23 offline cases. `npm run build` initially hit sandbox parent-directory permissions and the approved retry succeeded. An inline Node harness executed `npm run db:init` with credentials cleared, `npm run dev`, `npm start` and both development port conflicts. It verified the missing-direct-URL guard, API and proxy responses, generated assets and occupied-port behaviour, then verified the listening addresses were released. `git diff --check` and `git check-ignore` confirmed the tracked diff and exclusion rules. Windows Git reported line-ending normalisation notices. The browser access host was unavailable, and the local browser fixture shut down with zero writes.
+
+**Gates at handover.** The overnight agent handed off live database checks, browser and accessibility acceptance, deployment, publication and submission.
+
+## Owner verification and independent release candidate audit
+
+On 15 December 2026 the owner verified schema initialisation and metadata in the development Neon project, observed Vue CRUD and independently read back its database effects, and confirmed the deletion dialog in desktop and mobile screenshots. The isolated test project passed its PostgreSQL suite on a direct connection, and independent SQL confirmed zero test records after cleanup. The [verification handover](verification.md) records the owner evidence, precise test result and remaining browser checks.
+
+The audit reviewed the source and actual test assertions separately from earlier reported results. A controlled API response pairing HTTP 503 with `NOTE_NOT_FOUND` exposed an error classification defect. A genuine item 404 followed by a failed collection refresh exposed a stale card. The frontend now requires the expected status and an item route for a definite missing-note response, removes only the confirmed missing ID, and preserves an uncertain write's recovery path and draft. On delete retry, a refreshed note supplies the dialog's current title. The editor displays general API errors and explains that saving a matching creation draft again creates another record.
+
+The Vite config disables dotenv loading and the unused public-directory copy path. Production configuration remains server-side. `npm.cmd test` passed all 26 tests after the changes, including seven injected Express tests and three synthetic Netlify events. The audit did not run the configured local server, schema command or integration suite. Deployment, clean install, repository publication and portal submission remain open. [Commands and limitations](verification.md#independent-audit-evidence)
