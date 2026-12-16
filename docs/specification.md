@@ -4,7 +4,7 @@
 
 Zixnote is a responsive text-note manager for the SuDu AI internship assessment. The employer requires a JavaScript Vue interface, a RESTful backend, an explicitly permitted relational database, creating notes with a title and content, viewing all notes, updating notes, and deletion with explicit confirmation. The application must demonstrate modern JavaScript, including async/await for API requests. The owner added guest workspace ownership as an internal requirement. The scope excludes registration, passwords, identity-provider sign-in, filesystem browsing, binary uploads and AI-generated note features.
 
-Delivery requires a complete publicly deployed application and working live URL, a public GitHub repository with relevant files and reproducible README instructions, and submission through the designated assessment portal. The README must include a **Development Process** section with two or three genuine examples, each containing the actual prompt, actual output or an identified extract, actual modifications or verification, and its rationale. Thorough testing and responsible AI use are encouraged. Docker was offered as an optional assessment bonus and is intentionally excluded from this release candidate. Extra polish remains optional.
+Delivery requires a complete publicly deployed application and working live URL, a public GitHub repository with relevant files and reproducible README instructions, and submission through the designated assessment portal. The README must include a **Development Process** section with two or three genuine examples, each containing the actual prompt, actual output or an identified extract, actual modifications or verification, and its rationale. Thorough testing and responsible AI use are encouraged. Docker was offered as an optional assessment bonus and is intentionally excluded from this release. Extra polish remains optional.
 
 ## Approved architecture and environments
 
@@ -12,7 +12,7 @@ Delivery requires a complete publicly deployed application and working live URL,
 - Use Vue 3 with Composition API, `<script setup>`, JavaScript ES modules, Vite and custom responsive CSS. Use relative API URLs and portable shared JavaScript note rules.
 - Use Node.js 24 LTS and Express 5. Share the injectable `createApp({ db, policy })` factory across the conventional HTTP server and the Netlify adapter. Use PostgreSQL through `pg` and parameterised SQL.
 - Isolate development, test and production databases. Use the Neon pooled endpoint in `DATABASE_URL` for runtime and a direct connection in `DATABASE_URL_DIRECT` for non-destructive schema initialisation. Reserve `TEST_DATABASE_URL` for the isolated test database. Resolve any future local `.env` loading relative to the repository root. Inject hosted credentials through the platform's environment settings and keep real environment files out of Git.
-- Primary deployment is a Netlify static frontend and Netlify Function running Express via `serverless-http`, with Neon PostgreSQL. Prefer Ohio subject to platform availability. Fallback is Render using the same conventional Express app and Neon. The owner verified the Netlify deployment of `9e58899` at [zixnote.netlify.app](https://zixnote.netlify.app/). The `final-polish` guest candidate has completed local acceptance. Its hosted release remains pending. Paid services require explicit authorisation.
+- Primary deployment is a Netlify static frontend and Netlify Function running Express via `serverless-http`, with Neon PostgreSQL. Prefer Ohio subject to platform availability. Fallback is Render using the same conventional Express app and Neon. The guest-workspace release is live. The owner reports completing production migration, restricted runtime grants, deployment and hosted acceptance. Public checks confirmed the guest homepage, readiness and the merge into public `main` at `ca21c3d`. Paid services require explicit authorisation. [Live Zixnote](https://zixnote.netlify.app/) · [Release evidence](verification.md#guest-workspace-release)
 
 The explicit local server and schema command load the repository-root `.env` when present. Existing process environment variables take precedence. The local server listens on `HOST=127.0.0.1` and `PORT=3000` unless configured otherwise. Vite uses strict port 5173 and proxies to 127.0.0.1:3000. Netlify Functions receive separate runtime URLs in the Production and Deploy Previews contexts. The direct schema-owner URL belongs in the owner-controlled migration environment. Tests that access PostgreSQL require `TEST_DATABASE_URL`, `TEST_DATABASE_HOST` and `TEST_DATABASE_NAME` and verify the live database name before writing. The default test command is credential-independent. [Exact deployment settings](verification.md#deployment-configuration)
 
@@ -94,9 +94,9 @@ Use `npm run test:unit` for validation, configuration and API client checks, `np
 
 1. **M0.6 foundation.** Establish the documents, workspaces, lockfile, shared rules, Vue build and local Express scaffold. Verify startup, API routing, the Vite proxy, static serving and ignored artifacts. Keep database integration, CRUD and deployment outside this milestone.
 2. **Local release candidate.** Complete note management, validation, accessibility, offline verification, deployment preparation and reproducible instructions. The owner authorised this step ahead of hosted feasibility.
-3. **Owner acceptance and baseline deployment.** The owner verified real development and isolated test PostgreSQL, reproduced the clean build and deployed `9e58899` on Netlify. Anonymous GitHub access and the designated portal submission are separate delivery gates.
+3. **Owner acceptance and baseline deployment.** The owner verified real development and isolated test PostgreSQL, reproduced the clean build and deployed the pre-guest commit `9e58899` on Netlify. Signed-out GitHub checks returned 404 at that checkpoint. [Baseline release evidence](verification.md#baseline-release-evidence)
 4. **Final polish.** Review the local candidate with mock-backed browser checks where supported, retain the verified application contracts and document the owner release gates.
-5. **Guest workspace isolation.** Verify session policies, workspace predicates, the additive migration and cookie forwarding. The owner completed local migration, isolated integration and manual browser acceptance. Hosted isolation and the separately approved production migration and promotion are release gates. [Final local owner evidence](verification.md#final-local-owner-evidence) · [Guest release and rollback](verification.md#guest-release-and-rollback)
+5. **Guest workspace isolation.** Verify session policies, workspace predicates, the additive migration and cookie forwarding. The owner completed local migration, isolated integration and manual browser acceptance and reports completing the production migration and hosted acceptance. PR #1 merged the guest implementation to public `main`. Portal submission remains unconfirmed. [Final local owner evidence](verification.md#final-local-owner-evidence) · [Guest release evidence](verification.md#guest-workspace-release)
 
 ### Acceptance criteria
 
@@ -105,23 +105,23 @@ Use `npm run test:unit` for validation, configuration and API client checks, `np
 | AC01 | Vue frontend | Mandatory | Owner build passed. Owner-reported local manual acceptance covered the guest interface |
 | AC02 | JavaScript implementation | Mandatory | Source reviewed. Owner offline tests and Vue build passed |
 | AC03 | Responsive interface | Mandatory | Adaptive grid and dialog CSS reviewed. Owner reports completing local manual acceptance. Individual viewport and zoom results were not supplied |
-| AC04 | Express REST API | Mandatory | Injected HTTP contracts and owner real PostgreSQL integration passed. Hosted candidate routes await verification |
-| AC05 | Real PostgreSQL storage | Mandatory | Owner verified development migration and the isolated PostgreSQL 18 guest suite. Production migration pending |
+| AC04 | Express REST API | Mandatory | Injected HTTP contracts and owner real PostgreSQL integration passed. Public guest readiness returned 200. Owner reports hosted acceptance |
+| AC05 | Real PostgreSQL storage | Mandatory | Owner verified development migration and the isolated PostgreSQL 18 guest suite and reports completing the production Neon migration |
 | AC06 | Create note | Mandatory | Owner real integration passed and local manual CRUD was reported. The earlier legacy save incident's exact cause remains unconfirmed |
 | AC07 | View all notes | Mandatory | Owner real integration passed list order and isolation. Owner reports local manual CRUD |
 | AC08 | Update note | Mandatory | Owner real integration passed persisted edits and timestamp checks. Mock-backed missing-note recovery passed |
 | AC09 | Delete note | Mandatory | Owner real integration passed targeted delete and cross-workspace rejection. Owner reports local manual CRUD |
 | AC10 | Delete confirmation | Mandatory | Mock-backed confirmation and cancellation passed. Owner reports completing local interface acceptance |
-| AC11 | Complete deployed application | Mandatory delivery | Owner verified Netlify build, publication and hosted endpoints for baseline `9e58899`. In-invocation Node.js version and any candidate release are pending |
-| AC12 | Public working live URL | Mandatory delivery | Owner observed HTTP 200 for the [baseline homepage](https://zixnote.netlify.app/) |
-| AC13 | Public GitHub repository | Mandatory delivery | Owner verified baseline pushed to remote `main`. Anonymous GitHub page and API requests returned 404. Public accessibility remains pending |
-| AC14 | Complete relevant project files | Mandatory delivery | Owner verified 40 committed baseline files and clean checkout. Candidate source is local |
-| AC15 | README and reproducible instructions | Mandatory delivery | Owner verified baseline `npm ci`, `npm test` and standard build in a clean checkout. Candidate README and commands are updated |
-| AC16 | Two or three genuine AI-use examples | Mandatory delivery | Two existing evidence-backed examples retained and reviewed |
-| AC17 | Designated portal submission | Mandatory delivery | Pending |
+| AC11 | Complete deployed application | Mandatory delivery | Owner reports Netlify guest deployment and production acceptance. Independent public checks retrieved the guest homepage and readiness response |
+| AC12 | Public working live URL | Mandatory delivery | Independent public GET returned HTTP 200 for the [guest homepage](https://zixnote.netlify.app/) |
+| AC13 | Public GitHub repository | Mandatory delivery | Signed-out public access independently confirmed. PR #1 merged the guest implementation to `main` at `ca21c3d` |
+| AC14 | Complete relevant project files | Mandatory delivery | The public merge tree matches the reviewed `final-polish` guest implementation |
+| AC15 | README and reproducible instructions | Mandatory delivery | Owner verified baseline `npm ci`, `npm test` and standard build in a clean checkout. Guest setup and test instructions are documented |
+| AC16 | Two or three genuine AI-use examples | Mandatory delivery | The README includes two evidence-backed examples with Prompt, AI output, Modification or verification, and Reason |
+| AC17 | Designated portal submission | Mandatory delivery | Unconfirmed |
 | AC18 | Validation and controlled errors | Proposed quality | Candidate offline and compiled-UI checks passed for Unicode limits, API errors and ambiguous-write recovery |
-| AC19 | Meaningful testing | Proposed quality | Owner passed 34 offline tests, the standard build and one isolated real PostgreSQL test. Hosted verification is pending |
-| AC20 | Verified durable persistence | Proposed quality | Owner real integration verified guest persistence through a fresh app and pool. Owner reports local browser persistence. Hosted redeploy persistence is pending |
+| AC19 | Meaningful testing | Proposed quality | Owner passed 34 offline tests, the standard build and one isolated real PostgreSQL test, and reports completing hosted acceptance |
+| AC20 | Verified durable persistence | Proposed quality | Owner real integration verified guest persistence through a fresh app and pool. Owner reports local browser persistence. Persistence across a production redeploy remains unverified |
 | AC21 | Docker bonus | Optional | Intentionally omitted. Prior investigation is recorded in the [verification history](verification.md#guest-docker-investigation-history) |
 | AC22 | Additional UI enhancements | Optional | Editorial introduction, CSS texture, adaptive paper layout and editor recovery layout implemented. Owner reports local interface acceptance |
 | AC23 | Optional demonstration video | Optional | Not produced |
@@ -131,9 +131,9 @@ Use `npm run test:unit` for validation, configuration and API client checks, `np
 | ID | Gate | Evidence |
 | --- | --- | --- |
 | GW01 | Explicit, single-flight bootstrap and persistent hashed guest sessions | HTTP and client fixtures passed. Owner integration verified cookie reuse through a fresh app and pool |
-| GW02 | Host-only cookie policies, origin checks and `no-store` | Express and both synthetic Netlify event formats passed. Actual HTTPS cookies and origins await hosted preview verification |
+| GW02 | Host-only cookie policies, origin checks and `no-store` | Express and both synthetic Netlify event formats passed. Owner reports hosted acceptance in aggregate. Individual HTTPS cookie and origin results remain unverified here |
 | GW03 | Workspace ownership on all note queries and identical item 404s | Injected and owner real PostgreSQL checks passed across two workspaces. Owner reports independent browser profiles |
-| GW04 | Additive migration, legacy isolation and restricted grants | Owner verified development migration and legacy count. Owner integration passed on the isolated target. Production migration and effective runtime privilege checks are pending |
-| GW05 | Draft recovery after expiry or cookie replacement | Mock-backed client and compiled Vue checks passed. Owner reports completing the local browser procedure. Hosted draft recovery is pending |
+| GW04 | Additive migration, legacy isolation and restricted grants | Owner verified development migration and legacy count. Owner integration passed on the isolated target. Owner reports completing the production migration and restricted grants |
+| GW05 | Draft recovery after expiry or cookie replacement | Mock-backed client and compiled Vue checks passed. Owner reports completing the local browser procedure. Hosted acceptance was reported in aggregate |
 | GW06 | Conventional Express runtime and database-backed persistence | Agent verified credential-free Express smoke. Owner real integration and manual local persistence acceptance completed |
-| GW07 | Controlled publication and rollback from the candidate | Procedure documented. Candidate preview, promotion and rollback readiness require owner verification |
+| GW07 | Controlled publication and rollback from the candidate | Public merge and repository access independently confirmed. Owner reports production promotion. The rollback procedure is documented |

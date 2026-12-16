@@ -1,14 +1,16 @@
 # Zixnote
 
-Zixnote is a responsive text-note manager built for the SuDu AI full-stack developer internship assessment. Create and edit plain-text notes, expand longer entries and confirm deletions. The guest-workspace candidate opens a separate notebook automatically for each browser profile, and its editor preserves a draft when a save fails.
+[**Open the live Zixnote demo**](https://zixnote.netlify.app/)
 
-The live demo still runs the verified shared baseline at `9e58899`. Use sample content on that release. The guest-workspace candidate has completed local acceptance and awaits hosted verification. [Live Zixnote demo](https://zixnote.netlify.app/)
+Zixnote is a responsive text-note manager built for the SuDu AI full-stack developer internship assessment. Create and edit plain-text notes, expand longer entries and confirm deletions. Zixnote opens a separate guest workspace automatically for each browser profile and preserves drafts when saves fail.
+
+The guest-workspace release is live on Netlify. The owner reports completing the production Neon migration, restricted runtime grants, deployment and hosted acceptance. The public GitHub `main` contains the guest release in merge commit `ca21c3d` (PR #1). Independent public checks retrieved the guest homepage and a healthy API response. [Release evidence](docs/verification.md#guest-workspace-release)
 
 Guest access lasts up to 90 days and depends on retaining the browser cookie. A different browser or device opens a separate workspace. There is no account recovery or cross-device synchronisation. Notes are stored in PostgreSQL without end-to-end encryption.
 
 ## Stack and architecture
 
-Vue 3, Vite and custom CSS provide the JavaScript frontend. Express 5 serves the REST API on Node.js 24 LTS. PostgreSQL stores notes through `pg` and parameterised SQL. The frontend and backend share the same validation rules. The conventional server and Netlify function reuse the same Express app factory.
+Vue 3, Vite and custom CSS provide the JavaScript frontend. The Express 5 REST API targets Node.js 24 LTS. PostgreSQL stores notes through `pg` and parameterised SQL. The frontend and backend share the same validation rules. The conventional server and Netlify function reuse the same Express app factory.
 
 Express sets a host-only HttpOnly cookie and stores only the credential's SHA-256 hash. It scopes every note query to the validated workspace. Guest rows live in `public.guest_workspaces` and `public.workspace_notes`. The original `public.notes` table is preserved for rollback and stays out of the guest API.
 
@@ -71,7 +73,7 @@ Open http://127.0.0.1:3000 with the local loopback settings. Express serves `fro
 | `PUT /api/notes/:id` | 200 with the updated note |
 | `DELETE /api/notes/:id` | 204 with an empty body |
 
-Bootstrap accepts an empty JSON object. Notes require the cookie and returned `X-Zixnote-Workspace-Context` header. The header protects against a stale tab and grants no access on its own. Bootstrap and note writes require an allowed `Origin`. Create and update accept UTF-8 JSON with string `title` and `content` fields. If a write times out, refresh and check the saved notes before repeating it. [API and session contract](docs/specification.md#guest-sessions)
+Bootstrap accepts an empty JSON object. For each note request, send the guest cookie and set `X-Zixnote-Workspace-Context` to the `context` value from the bootstrap JSON. The header protects against a stale tab and grants no access on its own. Bootstrap and note writes require an allowed `Origin`. Create and update accept UTF-8 JSON with string `title` and `content` fields. If a write times out, refresh and check the saved notes before repeating it. [API and session contract](docs/specification.md#guest-sessions) · [Making a protected read](docs/verification.md#requests-to-protected-note-endpoints)
 
 ## Verification
 
@@ -93,7 +95,20 @@ The browser acceptance procedure uses two profiles and the approved development 
 
 Netlify runs `npm run build` from the npm workspace root, publishes `frontend/dist` and routes `/api` and `/api/*` to a Netlify Function that reuses Express through `serverless-http`. The adapter selects `https` and uses the host-only `__Host-zixnote-guest` cookie with `Secure`, `HttpOnly`, `SameSite=Strict` and `Path=/`. Leave `ZIXNOTE_GUEST_MODE` unset on Netlify. Set a separate pooled `DATABASE_URL` in each deploy context, using the Functions scope where available. Production uses the approved `zixnote-prod` runtime URL and the exact origin `https://zixnote.netlify.app`, which is also the fallback when `ZIXNOTE_GUEST_ORIGINS` is unset. Deploy Previews use an approved non-production runtime URL and must set `ZIXNOTE_GUEST_ORIGINS` to the actual preview HTTPS origin, with no trailing slash or path. Production migration and promotion require separate authorisation. [Deployment configuration](docs/verification.md#deployment-configuration) · [Guest release and rollback](docs/verification.md#guest-release-and-rollback)
 
+Docker was intentionally omitted as an optional assessment bonus.
+
 ## Development Process
 
-1. **Keep the local npm cache out of Git.** M0.6-R1 asked to “Correct the existing .gitignore to exclude `.npm-cache/`.” The AI added the `.npm-cache/` pattern after the owner reported that Git listed the cache as untracked. `git check-ignore` verified the pattern and confirmed that the environment example and root lockfile remained trackable. Keeping the cache local leaves generated content out of Git.
-2. **Count and validate Unicode consistently.** The overnight prompt required “Unicode code-point counting rather than UTF-16 code-unit counting.” The shared AI-generated counter uses `return [...value].length` and the validator rejects lone surrogates. Tests exercised exact limits with emoji and multilingual text, a combining sequence and lone surrogates. An isolated copy with the title limit raised to 121 failed the boundary assertion. This verifies that the test catches a change that would alter the frontend and backend limits.
+### Keep the local npm cache out of Git
+
+- **Prompt** — “Correct the existing .gitignore to exclude `.npm-cache/`.” (M0.6-R1 extract)
+- **AI output** — The AI added the `.npm-cache/` pattern to `.gitignore` after the owner reported the cache as untracked.
+- **Modification or verification** — `git check-ignore` confirmed the cache was ignored and that `.env.example` and `package-lock.json` remained trackable. [M0.6 verification log](docs/development-log.md#m06-foundation-and-m06-r1-completion)
+- **Reason** — The generated cache stays local while the shared setup example and dependency lockfile remain available to reviewers.
+
+### Count and validate Unicode consistently
+
+- **Prompt** — “Unicode code-point counting rather than UTF-16 code-unit counting.” (Overnight brief extract)
+- **AI output** — The shared counter uses `return [...value].length`, and the validator rejects lone surrogates.
+- **Modification or verification** — Tests covered exact limits using emoji and multilingual text, a combining sequence and lone surrogates. Raising the title limit from 120 to 121 in an isolated copy caused the boundary assertion to fail. [Overnight verification log](docs/development-log.md#overnight-local-release-candidate)
+- **Reason** — A shared code-point rule gives Vue and Express the same limits, and the failing assertion shows the test detects an off-by-one change.
