@@ -1,8 +1,19 @@
 # Zixnote verification and handover
 
-## Guest workspace candidate
+## Guest workspace release
 
-**Local acceptance complete.** The `final-polish` working tree is based on `9e58899e93c83f81549d802c38c31d3b001133b8`. The deployed baseline uses the original shared collection. The guest-workspace candidate remains local. Preview and production verification, production migration and effective runtime privileges, and public delivery are pending.
+**Owner-reported production release.** The owner reports completing the production Neon migration, restricted runtime grants, GitHub PR merge, Netlify production deployment, production acceptance and public repository publication.
+
+**Independent public evidence.** An online review retrieved the live homepage, health endpoint, public `main` README and guest-workspace source. The documentation reconciliation confirmed the following public results on 16 December 2026.
+
+| Check | Actual result |
+| --- | --- |
+| Public GitHub repository | The signed-out repository page showed **Public** and `main`. The public `main` README still described the shared baseline and pending guest deployment at the time of review. [Repository](https://github.com/ZXChia31/zixnote) |
+| Merged implementation | `git ls-remote origin HEAD refs/heads/main refs/heads/final-polish` returned `ca21c3d1a92625ffcfaf2cdb08e05ba29650fdb6` for `HEAD` and `main`, and `45f635722835c5df27dd3818c5d24359f225f06b` for `final-polish`. The public GitHub commit records identify PR #1 and show the same tree, `12e3318b4c3c5d825c0f034bfe64abe4860b521d`, for both commits. [Merge commit](https://github.com/ZXChia31/zixnote/commit/ca21c3d1a92625ffcfaf2cdb08e05ba29650fdb6) |
+| Netlify homepage | An unauthenticated `Invoke-WebRequest` GET returned HTTP 200. The HTML referenced the same JavaScript and CSS filenames as the owner’s guest build below, `index-B44CCVVR.js` and `index-tG4rq47i.css`. [Live Zixnote](https://zixnote.netlify.app/) |
+| API readiness | An unauthenticated `Invoke-WebRequest` GET returned HTTP 200 with `{"status":"ok"}`. Guest readiness checks read access to the required tables and columns. [Live health endpoint](https://zixnote.netlify.app/api/health) · [REST API contract](specification.md#rest-api) |
+
+The exact Netlify deploy SHA, measured production runtime versions, preview results, individual hosted acceptance requests and persistence across a production redeploy remain unverified here. Production migration, grants and hosted acceptance are recorded at the level reported by the owner. Portal submission remains unconfirmed.
 
 Docker is an optional assessment bonus and was intentionally omitted. The release uses the conventional Node.js/Express server and the existing Netlify architecture.
 
@@ -56,7 +67,7 @@ The results below predate the final owner execution and browser report.
 
 ### Owner migration and grants
 
-This is the owner-controlled procedure for `zixnote-prod` after production migration approval and a successful Deploy Preview. The development migration result is recorded above.
+Use this owner-controlled procedure for an approved migration of `zixnote-prod` after a successful Deploy Preview. The development migration result and the owner's production release report are recorded above.
 
 1. Privately verify the approved `zixnote-prod` project, branch, database and backup or restore point. Confirm the approved pooled `DATABASE_URL` for `zixnote_app` and direct `DATABASE_URL_DIRECT` for the separate schema owner point to the same branch endpoint, database and port. Use verified TLS (`sslmode=verify-full`) with `channel_binding=prefer` where approved. In the approved direct SQL session, verify `SELECT current_database(), current_user;` and save the ordered legacy rows privately before migration.
 
@@ -173,10 +184,24 @@ npm start
 ```
 
 2. Confirm `GET http://127.0.0.1:3000/api/health` returns 200 with `{"status":"ok"}`. Open `http://127.0.0.1:3000/` in independent browser profiles A and B. From the Network panel confirm one successful bootstrap per load, different returned contexts across profiles, and reuse on reload. Check the `zixnote-guest-local` cookie is host-only with `HttpOnly`, `SameSite=Strict`, `Path=/` and an expiry. Record attributes without copying cookie values.
-3. In A, create a uniquely marked sample note with multiline Unicode content. Capture its ID from the create response. In B, verify the list omits A's note. In B's same-origin browser session, send `GET /api/notes/<sample-id>` with `X-Zixnote-Workspace-Context` set to B's nonsecret bootstrap context and let the browser send B's own cookie. Expect 404 `NOTE_NOT_FOUND`. The integration suite covers corresponding PUT and DELETE rejections. In A, edit the note, cancel deletion and verify it remains and that Cancel sent zero DELETE requests.
+3. In A, create a uniquely marked sample note with multiline Unicode content. Capture its ID from the create response. In B, verify the list omits A's note. Use B's same-origin browser session to request `GET /api/notes/<sample-id>` with B's own context and cookie. Expect 404 `NOTE_NOT_FOUND`. The integration suite covers corresponding PUT and DELETE rejections. In A, edit the note, cancel deletion and verify it remains and that Cancel sent zero DELETE requests. [Making a protected read](#requests-to-protected-note-endpoints)
 4. Stop the Express process with Ctrl+C and restart with `npm start` using the same development settings. After readiness returns 200, reload both profiles with their original cookies. Verify A's edited note persists, including a read-only check by ID and marker in `public.workspace_notes`, and B remains isolated. Complete the desktop, mobile, keyboard, zoom and recovery checks. [Owner browser and persistence checks](#owner-browser-and-persistence-checks)
 5. In a disposable third profile, type a sample draft and remove that profile's `zixnote-guest-local` cookie. Attempt Save once and verify the draft survives the session rejection. Select **Open guest workspace** and confirm it opens a different workspace. Select **Use draft for a new note** and verify a separate Save is required. If you save, mark and clean up that sample only.
 6. In A, confirm deletion of the specific marked acceptance note. Verify it is absent from the browser and PostgreSQL. Compare the other notes to the pre-check state and confirm their content and timestamps stayed the same. Stop the local Express process with Ctrl+C.
+
+### Requests to protected note endpoints
+
+For collection checks, open Zixnote on the origin being tested and inspect the app's `GET /api/notes` in DevTools Network. For a manual read, use the same browser profile and Zixnote tab. Read the nonsecret `context` from that tab's successful `POST /api/workspace` JSON response and run the following in the tab's DevTools Console. For an item check, replace `/api/notes` with `/api/notes/<sample-id>` using the acceptance note's numeric ID.
+
+```js
+const response = await fetch('/api/notes', {
+  credentials: 'same-origin',
+  headers: { 'X-Zixnote-Workspace-Context': '<context from this tab>' },
+})
+console.log(response.status)
+```
+
+The browser sends the guest cookie automatically. Inspect the response in Network for the expected JSON or error code. An address-bar navigation omits the workspace context header. Use direct navigation for public readiness checks.
 
 ### Deployment configuration
 
@@ -193,24 +218,26 @@ Set runtime values in Netlify's environment settings under the corresponding dep
 
 Copy the actual preview URL's origin (scheme and host plus any non-default port) into the Deploy Previews value of `ZIXNOTE_GUEST_ORIGINS`. Use the canonical HTTPS origin without a path, trailing slash, query or fragment. The allowlist uses exact strings and accepts comma-separated origins if more than one preview is explicitly approved. Leave the production value unset for the built-in default or set it explicitly to the value above. An empty string is invalid. Redeploy the approved context after changing its settings. [Deploy Preview URLs](https://docs.netlify.com/deploy/deploy-types/deploy-previews/#deploy-preview-urls)
 
-The candidate requires no new production application environment variables if the existing production pooled `DATABASE_URL` is correctly scoped. The repository's build, publish directory, bundler, headers and API redirects already cover this candidate. Retain `AWS_LAMBDA_JS_RUNTIME=nodejs24.x` if configured. If an override is needed, set it in Netlify's environment settings and verify Node.js 24 in the deployed function separately from the build log. [Netlify function runtime configuration](https://docs.netlify.com/build/functions/configuration/#nodejs-version-for-runtime) · [AWS Lambda supported runtimes](https://docs.aws.amazon.com/lambda/latest/dg/lambda-runtimes.html)
+Use the production-scoped pooled `DATABASE_URL` with the repository's build, publish directory, bundler, headers and API redirects. Retain `AWS_LAMBDA_JS_RUNTIME=nodejs24.x` if configured. If an override is needed, set it in Netlify's environment settings and verify Node.js 24 in the deployed function separately from the build log. [Netlify function runtime configuration](https://docs.netlify.com/build/functions/configuration/#nodejs-version-for-runtime) · [AWS Lambda supported runtimes](https://docs.aws.amazon.com/lambda/latest/dg/lambda-runtimes.html)
 
 ### Guest release and rollback
 
-1. After publication and preview approval, use the reviewed `final-polish` candidate. Configure the approved non-production database and actual preview origin as above. Confirm the preview targets the intended commit and check Node.js 24, homepage, API routing and readiness. [Deployment configuration](#deployment-configuration) · [Hosted release checklist](#hosted-release-checklist)
-2. Over HTTPS, run two-profile CRUD, isolation and draft recovery with marked sample notes. Check actual response and browser storage attributes for `__Host-zixnote-guest`, `Secure`, `HttpOnly`, `SameSite=Strict`, `Path=/`, expiry and absence of `Domain`. Verify reload reuses the session, B receives the same item 404 for A's note as for a missing note, an unapproved origin receives 403 before mutation, and API responses are `no-store`. Clean up the marked samples and record sanitised evidence.
+Use these steps for future approved deployments. See the release evidence above for the completed guest release.
+
+1. After preview approval, configure the approved non-production database and actual preview origin as above. Confirm the preview targets the intended commit and check Node.js 24, homepage, API routing and readiness. [Deployment configuration](#deployment-configuration) · [Hosted release checklist](#hosted-release-checklist)
+2. Over HTTPS, run two-profile CRUD, isolation and draft recovery with marked sample notes. Check actual response and browser storage attributes for `__Host-zixnote-guest`, `Secure`, `HttpOnly`, `SameSite=Strict`, `Path=/`, expiry and absence of `Domain`. Verify reload reuses the session, B receives the same item 404 for A's note as for a missing note, an unapproved origin receives 403 before mutation, and API responses are `no-store`. Clean up the marked samples and record sanitised evidence. [Making a protected read](#requests-to-protected-note-endpoints)
 3. After preview acceptance and production migration approval, use the separate approved direct schema-owner connection to apply the additive migration and verify legacy rows and effective `zixnote_app` privileges. [Owner migration and grants](#owner-migration-and-grants)
 
 4. After deployment approval and the production schema check, promote the accepted candidate. Verify the deployed SHA, Node.js runtime, homepage, readiness, session establishment, HTTPS cookie attributes, CRUD and two-profile isolation. Check a marked sample across an approved deployment transition for persistence, remove only that sample and confirm other records are intact. [Hosted release checklist](#hosted-release-checklist)
-5. Review remote GitHub Actions logs and artefacts privately before public release. Confirm signed-out access to the GitHub repository and the working production URL before authorised portal submission. The earlier signed-out GitHub checks returned 404, so public accessibility is still pending.
+5. Review any new GitHub Actions logs and artefacts privately before publication. Recheck signed-out access to the public GitHub repository and the working production URL before authorised portal submission.
 
-### Public repository staging
+### Public repository staging history
 
 **Agent execution-verified.** `git --no-optional-locks status --porcelain=v1 --untracked-files=all` and `git diff --cached --name-status` showed 24 modified tracked paths, four candidate additions and an empty index diff. The only other untracked path was `.vscode/settings.json`. `git diff --check` and `git diff --no-index --check -- NUL <path>` for each candidate addition produced no whitespace diagnostics. `git check-ignore` confirmed the private environment, generated output and fixture exclusions, and `git ls-files` identified `.env.example` as the only tracked environment file.
 
-A targeted filename and content scan covered the 28 candidate files and 59 historical file versions in the two commits reachable from local refs. Matches resolved to empty sample settings and synthetic fixtures. Both commits use GitHub no-reply author and committer addresses. The scan covered local data. Remote GitHub Actions logs and artefacts still require owner review.
+A targeted filename and content scan covered the 28 candidate files and 59 historical file versions in the two commits reachable from local refs. Matches resolved to empty sample settings and synthetic fixtures. Both commits use GitHub no-reply author and committer addresses. The scan covered local data. Review of remote GitHub Actions logs and artefacts was outside that checkpoint.
 
-Use this exact 28-path Windows CMD scope from the repository root when staging is authorised. Keep `.vscode/settings.json`, real environment files, credentials, private candidate information, personal reference assets, temporary verification fixtures and generated build output out of the checkpoint.
+The 28-path Windows CMD staging command below records the pre-merge handover. That scope excluded `.vscode/settings.json`, real environment files, credentials, private candidate information, personal reference assets, temporary verification fixtures and generated build output.
 
 ```cmd
 git add -- .env.example README.md ^
@@ -228,7 +255,7 @@ git diff --cached --name-status
 
 ### Rollback boundary
 
-If promotion fails, find the successful `9e58899` deploy in Netlify, choose **Publish deploy** after authorisation and verify its homepage and API readiness. That deploy reads the shared `public.notes` collection. Leave the guest schema and grants in place. Guest rows stay in `public.guest_workspaces` and `public.workspace_notes` and become accessible again through a compatible guest deploy with the original browser cookie and database. [Netlify rollback](https://docs.netlify.com/deploy/manage-deploys/manage-deploys-overview/#rollbacks)
+For an approved rollback, select a previously verified compatible guest deploy in Netlify where available, choose **Publish deploy** and verify its homepage and API readiness. The historical `9e58899` fallback uses the shared `public.notes` collection, so consider that visibility when authorising a rollback to it. Leave the guest schema and grants in place. Guest rows stay in `public.guest_workspaces` and `public.workspace_notes` and become accessible again through a compatible guest deploy with the original browser cookie and database. [Netlify rollback](https://docs.netlify.com/deploy/manage-deploys/manage-deploys-overview/#rollbacks)
 
 ### Guest Docker investigation history
 
@@ -269,9 +296,9 @@ After the original outcome is reconciled and the development target is confirmed
 | `npm.cmd test` | Agent execution-verified. 16 unit/client tests and 10 API/adapter tests passed. Zero failures, cancellations, skips or TODOs. The existing 26 tests were retained. |
 | `npm.cmd run build` | Agent execution-verified. The standard build ran outside the known esbuild sandbox restriction. Vite 7.3.8 transformed 17 modules in 2.18 seconds. HTML was 0.47 kB and the original favicon SVG was 0.47 kB. |
 | `node tmp/azure-atelier/dom.mjs` | Mock-backed. Nine compiled-UI scenarios passed against the loopback fixture. The dialog lifecycle was simulated. |
-| Native browser | One attempt to open the isolated V2 fixture through the browser tool failed with “The browser access host is unavailable.” The fixture served HTTP 200 for HTML, all three assets and the mocked collection. Screenshots, layout, zoom, native focus and browser CSP enforcement remain pending. |
+| Native browser | One attempt to open the isolated V2 fixture through the browser tool failed with “The browser access host is unavailable.” The fixture served HTTP 200 for HTML, all three assets and the mocked collection. Screenshots, layout, zoom, native focus and browser CSP enforcement were open at that checkpoint. |
 | Contrast | Twelve V2 token pairs passed. The lower estimate for the note count over the blue texture was 4.80:1. Muted intro copy on the tinted endpoint measured 5.32:1. The control edge on tint measured 3.33:1 and focus on the darkest canvas estimate 5.92:1. These are calculated pairs. [WCAG 2.2](https://www.w3.org/TR/WCAG22/) |
-| Git scope and public-release safety | Tracked and new-file whitespace checks passed. The scope remained 13 candidate paths and all 23 criteria. A filename and targeted content scan of 59 historical file versions from `a6588ed` and `9e58899`, the 13 candidate files and four generated files found no relevant credential or private-reference patterns after excluding verified placeholders. Only `.env.example` is tracked. The scan covered local history and artefacts. The owner’s signed-out check and review of remote Actions history remain pending. |
+| Git scope and public-release safety | Tracked and new-file whitespace checks passed. The scope remained 13 candidate paths and all 23 criteria. A filename and targeted content scan of 59 historical file versions from `a6588ed` and `9e58899`, the 13 candidate files and four generated files found no relevant credential or private-reference patterns after excluding verified placeholders. Only `.env.example` was tracked among environment files. The scan covered local history and artefacts. The owner’s signed-out check and review of remote Actions history were open at that checkpoint. |
 
 | Asset | Original baseline | V1 | V2 | V2 change from V1 |
 | --- | ---: | ---: | ---: | ---: |
@@ -308,7 +335,7 @@ The Azure Atelier design uses a navy-to-blue header with one contour accent, a l
 | `node -v`, `npm.cmd -v`, `npm.cmd test` | Agent execution-verified using Node.js v24.24.0 and npm 11.21.3. Sixteen unit, configuration, frontend client and state tests, seven injected Express API tests, and three synthetic Netlify tests passed. Zero failures, cancellations and skips. |
 | `npm.cmd run build` | The baseline sandbox attempt exited 1 because esbuild could not read a parent directory while loading the config. `npm.cmd run build --workspace zixnote-frontend -- --configLoader native --outDir ../tmp/azure-atelier/baseline` built the isolated baseline in 1.37 seconds. The standard command succeeded for the candidate outside that sandbox restriction with unchanged Vite and Netlify configuration. The final rebuild after adjusting pending-state legibility transformed 17 modules with Vite 7.3.8 in 2.01 seconds. |
 | Palette contrast assertion | Calculated 20 foreground and background pairs from the CSS tokens with the WCAG relative-luminance formula. The tested normal text pairs ranged from 5.32:1 to 15.41:1. Control boundaries ranged from 3.33:1 to 3.79:1 against the tested surrounding surfaces. The focus blue measured 6.55:1 on the tinted surface, 6.82:1 on the canvas and 7.47:1 on white. The least favourable header gradient endpoint for white text was 11.85:1. These are token-pair checks. [WCAG 2.2](https://www.w3.org/TR/WCAG22/) |
-| Browser verification | The interactive browser host was unavailable. The isolated Chrome run timed out waiting for the DevTools port. The Edge fallback timed out before navigation and reported Windows token and local-app-data path errors. The loopback mock homepage returned HTTP 200 by HTTP probe. Rendered screenshots, viewport checks, browser keyboard tests, native focus, 200% zoom, reduced-motion emulation and browser CSP verification are pending. |
+| Browser verification | The interactive browser host was unavailable. The isolated Chrome run timed out waiting for the DevTools port. The Edge fallback timed out before navigation and reported Windows token and local-app-data path errors. The loopback mock homepage returned HTTP 200 by HTTP probe. Rendered screenshots, viewport checks, browser keyboard tests, native focus, 200% zoom, reduced-motion emulation and browser CSP verification were open at that checkpoint. |
 | `node tmp/azure-atelier/dom.mjs` | Mock-backed. Nine compiled-UI scenarios passed in a temporary jsdom environment against the loopback HTTP fixture. The harness simulated the dialog open/close lifecycle and checked application focus calls. It did not measure native modality, CSS layout, screen-reader behaviour or browser CSP enforcement. |
 | `docker.exe version` | The CLI was unavailable on PATH and at the standard Docker Desktop executable path. Daemon, Linux image build, container startup, runtime UID, signal handling and container CRUD remain untested. Docker Desktop and WSL were left alone. |
 | `npm ci --omit=dev --workspace zixnote-backend --include-workspace-root=false` | Agent execution-verified against the same root lockfile in a manifests-only, credential-free Windows copy using the public npm registry and empty npm configuration files. The offline attempt hit a missing cached `xtend` tarball. The registry retry installed 80 packages. `express`, `pg` and the backend workspace link resolved. Vue, Vite, Supertest and `serverless-http` were absent from the installed top-level modules. This verifies dependency selection on Windows. |
@@ -346,11 +373,11 @@ Rendered scores are unassessed. The following source findings identify what to j
 
 **Owner execution-verified.** The separate production Neon database uses PostgreSQL 18.7 and the five-column schema with a primary key and three check constraints. The initial record count was zero. A restricted runtime role was verified for CRUD, with no elevated administrative rights, truncation or public-schema creation privileges.
 
-**Owner execution-verified.** Homepage 200 HTML, readiness 200 `ok`, initial collection 200 with an empty array, `/api/unknown` and `/api` 404 `ROUTE_NOT_FOUND`, and direct function readiness 200 `ok`. Inspected responses showed frontend CSP and `Referrer-Policy: same-origin`, HTTPS HSTS, `nosniff`, API `Cache-Control: no-store`, and absence of `X-Powered-By`. The owner reports successful remaining hosted browser acceptance, and supplied a 360 × 800 screenshot with a verification note. Individual hosted POST, PUT, DELETE and SQL outputs were not supplied. Node.js 24 is the configured function runtime. Measurement in an invocation and persistence across redeployment are pending.
+**Owner execution-verified.** Homepage 200 HTML, readiness 200 `ok`, initial collection 200 with an empty array, `/api/unknown` and `/api` 404 `ROUTE_NOT_FOUND`, and direct function readiness 200 `ok`. Inspected responses showed frontend CSP and `Referrer-Policy: same-origin`, HTTPS HSTS, `nosniff`, API `Cache-Control: no-store`, and absence of `X-Powered-By`. The owner reports successful remaining hosted browser acceptance, and supplied a 360 × 800 screenshot with a verification note. Individual hosted POST, PUT, DELETE and SQL outputs were not supplied. Node.js 24 was the configured function runtime. Invocation measurements and redeployment persistence were unverified at that checkpoint.
 
 **Owner browser evidence.** Earlier real Vue CRUD showed independent development database readback, multilingual and literal HTML-like text, recovery after a stale deletion and preservation of an unrelated note. The desktop and mobile delete dialog were observed. A local Incognito diagnostic had no remaining warnings. The hosted run recorded two `about:srcdoc` CSP warnings and a Grammarly permissions-policy warning. Netlify injected its HUD script in the hosted HTML, which is a possible explanation for the frame warnings. The CSP is unchanged.
 
-**Pending.** The owner verified the baseline push to GitHub. Anonymous `curl.exe -q -sS --max-time 10 -o NUL -w "%{http_code}"` requests returned HTTP 404 for both `https://github.com/ZXChia31/zixnote` and `https://api.github.com/repos/ZXChia31/zixnote`. Public reachability remains an owner check. The existing live URL is supported by the owner’s evidence. This milestone performed no production hosting or database operations.
+**Historical public-access check.** The owner verified the baseline push to GitHub. Anonymous `curl.exe -q -sS --max-time 10 -o NUL -w "%{http_code}"` requests returned HTTP 404 for both `https://github.com/ZXChia31/zixnote` and `https://api.github.com/repos/ZXChia31/zixnote` at that checkpoint. The baseline live URL was supported by the owner’s evidence. This verification milestone performed no production hosting or database operations. [Current public evidence](#guest-workspace-release)
 
 ## Baseline owner evidence from 15 December 2026
 
@@ -401,7 +428,7 @@ At the time of the independent audit, clean dependency installation and Netlify 
 
 | Severity | Finding and disposition |
 | --- | --- |
-| Blocking | No source defect blocked the local candidate after correction. Deployment, a working public URL, a public repository and portal submission still gate delivery. |
+| Blocking | No source defect blocked the local candidate after correction. Deployment, a working public URL, a public repository and portal submission were open delivery gates at that audit. |
 | Major | A mismatched HTTP status and `NOTE_NOT_FOUND` could close an uncertain delete as though absence had been confirmed. A definite item 404 could leave the stale card visible when the follow-up list refresh failed. Corrected the classification and the list update. Added targeted regressions. |
 | Minor | A delete retry could display a stale title after a successful refresh. Non-editor-field errors could be hidden in the editor. Updated the dialog to identify the refreshed note, made general errors visible and clarified the duplicate-creation consequence after a matching refresh. |
 | Minor | Vite's default dotenv lookup and public-directory copy were unnecessary in this workspace. Disabled both so the frontend build uses the reviewed client inputs. The checkpoint now stages an explicit project file set. |
@@ -421,7 +448,7 @@ These checks supplement the guest acceptance procedure when reproducing it. Use 
 - Throttle a save and try to submit it twice. Check for one request. Simulate a connection failure during creation. Verify the draft, unconfirmed-write message and refresh gate. After a refresh, compare with the saved list before deciding whether to retry. An identical saved note may have existed before the attempt.
 - Open the same sample note in two tabs. In one tab, delete it. In the other, attempt an edit or delete and confirm that the stale card disappears after the server's `NOTE_NOT_FOUND`, even if the ensuing list refresh fails. Keep an edit draft available for explicit conversion to a new note.
 - Simulate an unconfirmed delete. A failed refresh should leave the existing list and retry gate intact. If refresh shows an updated title for the selected note, the dialog should show that title before accepting a second confirmation. If the note is absent, the dialog should close without another DELETE.
-- Follow the [conventional server restart check](#integrated-owner-acceptance). For routing checks use `/api/health`, `/api/notes` and `/api/unknown` directly at `http://127.0.0.1:3000` and through Vite at `http://localhost:5173` during development. With healthy storage and an active guest cookie and matching context for `/api/notes`, expect 200, 200 and JSON 404 `ROUTE_NOT_FOUND` respectively.
+- Follow the conventional server restart check. On Express at `http://127.0.0.1:3000` and through Vite at `http://localhost:5173`, check public `/api/health` for 200 with healthy storage and `/api/unknown` for JSON 404 `ROUTE_NOT_FOUND`. For `/api/notes`, open Zixnote at each origin and use its own guest cookie and matching context. Expect 200 with healthy storage. [Local browser procedure](#integrated-owner-acceptance) · [Making a protected read](#requests-to-protected-note-endpoints)
 
 ## Baseline PostgreSQL suite evidence
 
@@ -437,12 +464,12 @@ The baseline suite compared endpoint and database identities, checked `current_d
 
 ## Release and fallback
 
-The Azure Atelier V2 checkpoint is historical. Use the current [guest release and rollback procedure](#guest-release-and-rollback) for the proposed staging list and approvals.
+Use the guest release and rollback procedure for future deployment checks and approvals. The Azure Atelier V2 and pre-merge staging records describe earlier checkpoints. [Guest release and rollback](#guest-release-and-rollback)
 
 ### Hosted release checklist
 
 1. Verify the separate pooled URLs and exact origins for production and previews. Keep the direct setup connection outside Netlify. [Deployment configuration](#deployment-configuration)
 2. Import the authorised repository and verify the root base and root or unset package directory. Confirm installation from the root npm workspaces with build dependencies available, `npm run build`, publish directory `frontend/dist`, functions directory `netlify/functions`, esbuild and external `express`. Check that Netlify picks up root `netlify.toml` and emits the `api` function with its dependencies. [Netlify monorepo configuration](https://docs.netlify.com/build/configure-builds/monorepos/) · [Express on Netlify](https://docs.netlify.com/build/frameworks/framework-setup-guides/express/) · [Netlify build dependencies](https://docs.netlify.com/build/configure-builds/manage-dependencies/)
 3. Verify Node.js 24 in the build log and deployed function. Retain the `AWS_LAMBDA_JS_RUNTIME=nodejs24.x` platform override if already set. Verify the region and choose Ohio if available. [Netlify function runtime configuration](https://docs.netlify.com/build/functions/configuration/)
-4. On the authorised deploy, check `/api/health`, `/api/notes`, `/api`, an unknown `/api/*` route and `/.netlify/functions/api/health`. Check CRUD, `Location`, empty 204, readiness, reload persistence, JSON error bodies, API `no-store`, `nosniff` and absence of `X-Powered-By`. Inspect the document response for the configured CSP and Referrer-Policy and check the browser console during CRUD. Netlify's static custom headers apply to the published frontend. Express emits the API headers. [Netlify custom headers](https://docs.netlify.com/manage/routing/headers/)
+4. On the authorised deploy, check public routing with `/api/health`, `/api`, an unknown `/api/*` route and `/.netlify/functions/api/health`. To check `/api/notes`, open a guest workspace and use its browser cookie and matching context. Check CRUD, `Location`, empty 204, readiness, reload persistence, JSON error bodies, API `no-store`, `nosniff` and absence of `X-Powered-By`. Inspect the document response for the configured CSP and Referrer-Policy and check the browser console during CRUD. Netlify's static custom headers apply to the published frontend. Express emits the API headers. [Making a protected read](#requests-to-protected-note-endpoints) · [Netlify custom headers](https://docs.netlify.com/manage/routing/headers/)
 5. Verify applicable plan limits and public-demo protections in the selected site before distributing the live URL. If Netlify is unsuitable, the approved Render fallback uses `npm run build`, `npm start`, `HOST=0.0.0.0`, the platform port, `ZIXNOTE_GUEST_MODE=https`, the exact HTTPS origin in `ZIXNOTE_GUEST_ORIGINS` and the same production-only database setup. Verify the working public GitHub repository and live URL before authorised portal submission.

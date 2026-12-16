@@ -22,7 +22,7 @@
 
 **Final repository evidence.** `git --no-optional-locks status --short --branch --untracked-files=all` showed only the foundation files on `main` with no commits. The environment-file listing contained only the unchanged example. The specification contains all 23 acceptance IDs.
 
-**Remaining scope.** Database connectivity, CRUD, application test suites, deployment and final README AI-use examples remain pending.
+**Scope remaining at the M0.6 handover.** Database connectivity, CRUD, application test suites, deployment and final README AI-use examples were still to come.
 
 ## Overnight local release candidate
 
@@ -70,7 +70,7 @@ The first Netlify simulation found that the adapter placed a single `Set-Cookie`
 
 ## Release candidate scope decision
 
-Docker was evaluated as an optional assessment bonus and deliberately excluded. The project retains its conventional Node.js/Express server and existing Netlify deployment architecture. The root `Dockerfile` and `.dockerignore` and their active build and execution instructions were removed. This change preserves note functionality, guest workspace isolation and the PostgreSQL schema and migration. Image build and container execution are unverified. Earlier investigation results remain in the verification history. [Current release verification](verification.md#guest-workspace-candidate)
+Docker was evaluated as an optional assessment bonus and deliberately excluded. The project retains its conventional Node.js/Express server and existing Netlify deployment architecture. The root `Dockerfile` and `.dockerignore` and their active build and execution instructions were removed. This change preserves note functionality, guest workspace isolation and the PostgreSQL schema and migration. Image build and container execution are unverified. Earlier investigation results remain in the verification history. [Current release verification](verification.md#guest-workspace-release)
 
 ## PostgreSQL 18 integration assertion
 
@@ -82,4 +82,8 @@ The integration test now requires `23001` from `workspace_notes_workspace_id_fke
 
 **Owner execution-verified.** The corrected real PostgreSQL suite passed its one test in 34140.3244 ms, with a runner duration of 35866.9112 ms. Independent SQL found zero rows in all three `zixnote-test` tables after the run. Before browser acceptance, independent SQL confirmed the `zixnote-dev` legacy count was still one and both guest tables were empty. `npm test` passed all 34 offline tests. The standard Vite 7.3.8 build transformed 17 modules in 3.44 seconds. [Commands and actual results](verification.md#final-local-owner-evidence)
 
-**Owner-reported manual acceptance.** The owner completed the local browser procedure covering guest sessions, CRUD, persistence, independent browser profiles and interface interaction. The release preparation reconciled documentation and reviewed configuration, grants and publication scope. The guest candidate remains local, with preview and production verification pending. [Release and rollback procedure](verification.md#guest-release-and-rollback)
+**Owner-reported manual acceptance.** The owner completed the local browser procedure covering guest sessions, CRUD, persistence, independent browser profiles and interface interaction. The release preparation reconciled documentation and reviewed configuration, grants and publication scope. At that checkpoint, the guest candidate was still local. [Release and rollback procedure](verification.md#guest-release-and-rollback)
+
+## Guest release and final submission documentation
+
+The owner reports completing the production Neon migration, restricted runtime grants, GitHub merge, Netlify production deployment, production acceptance and public repository publication. Public GitHub records confirm PR #1 merged the guest implementation to `main` at `ca21c3d`. Independent retrieval confirmed the public repository, live guest homepage and healthy public API endpoint. The submission documentation was reconciled with that evidence. [Guest release evidence](verification.md#guest-workspace-release)
