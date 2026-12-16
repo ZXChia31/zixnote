@@ -4,6 +4,7 @@ import express from 'express'
 import { createApp } from './app.js'
 import { loadLocalEnv } from './config.js'
 import { runtimeDatabase } from './db.js'
+import { guestPolicy } from './guestSessions.js'
 
 loadLocalEnv()
 const port = Number(process.env.PORT ?? 3000)
@@ -12,8 +13,9 @@ if (!Number.isInteger(port) || port < 1 || port > 65535) {
   throw new Error('PORT must be an integer from 1 to 65535.')
 }
 
+const policy = guestPolicy({ mode: process.env.ZIXNOTE_GUEST_MODE, origins: process.env.ZIXNOTE_GUEST_ORIGINS })
 const db = runtimeDatabase(process.env.DATABASE_URL)
-const app = createApp({ db })
+const app = createApp({ db, policy })
 const frontendDist = fileURLToPath(new URL('../../frontend/dist/', import.meta.url))
 app.use(express.static(frontendDist))
 app.get('/', (_req, res) => {

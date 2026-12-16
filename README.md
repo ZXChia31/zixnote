@@ -1,16 +1,20 @@
 # Zixnote
 
-Zixnote is a responsive, shared text-note manager built for the SuDu AI full-stack developer internship assessment. Create, read, edit and delete notes from a Vue interface. The editor preserves a draft when a save fails, and deletion requires confirmation. Saved notes appear in last-modified order.
+Zixnote is a responsive text-note manager built for the SuDu AI full-stack developer internship assessment. Create and edit plain-text notes, expand longer entries and confirm deletions. The guest-workspace candidate opens a separate notebook automatically for each browser profile, and its editor preserves a draft when a save fails.
 
-**Shared public demo.** Anyone with access can view, edit or delete shared notes. Use sample content only.
+The live demo still runs the verified shared baseline at `9e58899`. Use sample content on that release. The guest-workspace candidate has completed local acceptance and awaits hosted verification. [Live Zixnote demo](https://zixnote.netlify.app/)
+
+Guest access lasts up to 90 days and depends on retaining the browser cookie. A different browser or device opens a separate workspace. There is no account recovery or cross-device synchronisation. Notes are stored in PostgreSQL without end-to-end encryption.
 
 ## Stack and architecture
 
 Vue 3, Vite and custom CSS provide the JavaScript frontend. Express 5 serves the REST API on Node.js 24 LTS. PostgreSQL stores notes through `pg` and parameterised SQL. The frontend and backend share the same validation rules. The conventional server and Netlify function reuse the same Express app factory.
 
+Express sets a host-only HttpOnly cookie and stores only the credential's SHA-256 hash. It scopes every note query to the validated workspace. Guest rows live in `public.guest_workspaces` and `public.workspace_notes`. The original `public.notes` table is preserved for rollback and stays out of the guest API.
+
 ## Local setup
 
-Use Node.js 24 with npm and a development PostgreSQL endpoint with verified TLS. Run these commands from the repository root in Windows Command Prompt:
+Use Node.js 24 LTS (`24.x`) with npm. For database-backed use, you need the approved development PostgreSQL database with verified TLS and separate pooled runtime and direct schema-owner connections. Run these commands from the repository root in Windows Command Prompt.
 
 ```cmd
 npm ci
@@ -22,53 +26,72 @@ notepad .env
 | --- | --- |
 | `DATABASE_URL` | Development runtime URL. Use the Neon pooled endpoint. |
 | `DATABASE_URL_DIRECT` | Matching Neon direct URL for schema initialisation. |
-| `PORT` | Express listening port. Defaults to `3000`. Vite's development proxy uses this port. |
+| `PORT` | Express listening port. Keep the default `3000` with Vite's development proxy. |
 | `HOST` | Express binding. Defaults to `127.0.0.1`. Keep the default for the Vite proxy. |
+| `ZIXNOTE_GUEST_MODE` | Defaults to `loopback` for local HTTP. Use `https` for a conventional server behind HTTPS termination. |
+| `ZIXNOTE_GUEST_ORIGINS` | Optional comma-separated exact HTTP loopback origins. If unset, the allowed hosts are `localhost`, `127.0.0.1` and `[::1]` on ports 3000, 3001 and 5173. Conventional `https` mode requires an explicit HTTPS allowlist. |
 | `TEST_DATABASE_URL`, `TEST_DATABASE_HOST`, `TEST_DATABASE_NAME` | Isolated PostgreSQL integration suite, with a separately specified expected hostname and database name. |
 
-Use an explicit PostgreSQL URL with `sslmode=verify-full`. The driver optionally uses SCRAM channel binding when offered. If a generated URL specifies `channel_binding=require`, the app rejects it because this pg version cannot guarantee strict channel binding. For this assessment, use `channel_binding=prefer` where allowed. Local entry points load the repository-root `.env` with process variables taking precedence. Leave real environment files out of Git.
+Use an explicit PostgreSQL URL with `sslmode=verify-full` and `channel_binding=prefer` where permitted. For example, use the format `postgresql://USER:PASSWORD@HOST/DATABASE?sslmode=verify-full&channel_binding=prefer` with the appropriate pooled or direct host. This `pg` version supports preferred channel binding and rejects `channel_binding=require`. Local entry points load the repository-root `.env` with process variables taking precedence. Keep real environment files outside Git.
+
+Confirm the development target privately, then initialise the schema.
 
 ```cmd
 npm run db:init
+```
+
+The schema command applies the additive migration, verifies the legacy and guest tables in a single transaction and preserves legacy rows. Use it for a clean install or an existing development database. [Migration and least-privilege grants](docs/verification.md#owner-migration-and-grants)
+
+Start the Express development server and the Vite development server together.
+
+```cmd
 npm run dev
 ```
 
-The schema command verifies the resulting `public.notes` layout and constraints before reporting success. Open http://localhost:5173 for development. Express listens on http://127.0.0.1:3000 and Vite forwards relative `/api` requests. Without a database URL, the app starts and the storage API returns controlled HTTP 503 responses.
+Open http://localhost:5173. Vite forwards relative `/api` requests to Express on http://127.0.0.1:3000. With no database URL, the frontend still loads and readiness and guest setup return controlled HTTP 503 responses.
 
-Stop development with Ctrl+C before running the conventional production server:
+Stop development with Ctrl+C. Build the frontend and run the conventional production server locally.
 
 ```cmd
 npm run build
 npm start
 ```
 
-Open http://127.0.0.1:3000. Express serves `frontend/dist` and the same API.
+Open http://127.0.0.1:3000 with the local loopback settings. Express serves `frontend/dist` and the same API on that origin. Server startup performs no schema initialisation.
 
 ## REST API
 
 | Endpoint | Success |
 | --- | --- |
-| `GET /api/health` | 200 with `{"status":"ok"}` when `public.notes` can be read |
-| `GET /api/notes` | 200 with all notes sorted by `updated_at DESC, id DESC` |
+| `GET /api/health` | 200 with `{"status":"ok"}` when the guest tables and required read access are available |
+| `POST /api/workspace` | 200 with a nonsecret workspace context. Creates a cookie only when a valid credential is absent |
+| `GET /api/notes` | 200 with this workspace’s notes sorted by `updated_at DESC, id DESC` |
 | `GET /api/notes/:id` | 200 with one note |
 | `POST /api/notes` | 201 with the created note and a `Location` header |
 | `PUT /api/notes/:id` | 200 with the updated note |
 | `DELETE /api/notes/:id` | 204 with an empty body |
 
-Create and update accept UTF-8 JSON with string `title` and `content` fields. Note responses contain `id`, `title`, `content`, `created_at` and `updated_at`. Errors contain `error.code`, `error.message` and an optional `error.field`. Updates use last-write-wins. If a write times out, refresh and check the saved notes before repeating it.
+Bootstrap accepts an empty JSON object. Notes require the cookie and returned `X-Zixnote-Workspace-Context` header. The header protects against a stale tab and grants no access on its own. Bootstrap and note writes require an allowed `Origin`. Create and update accept UTF-8 JSON with string `title` and `content` fields. If a write times out, refresh and check the saved notes before repeating it. [API and session contract](docs/specification.md#guest-sessions)
 
 ## Verification
 
 ```cmd
 npm test
-npm run build
 ```
 
-All 26 offline tests passed in the independent audit. They cover validation, configuration guards, frontend response and failure handling, Express contracts and synthetic Netlify events. The owner separately verified local Vue CRUD with Neon PostgreSQL and passed the isolated integration suite. The final clean install, remaining browser checks and hosted verification are open. [Verification results and reproduction steps](docs/verification.md)
+The owner passed all 34 offline tests, the isolated PostgreSQL integration suite and the standard production build. The offline suite covers validation, guest setup, ownership, origin checks, frontend recovery and simulated Netlify events. The owner also reports completing local manual browser acceptance. [Final local evidence](docs/verification.md#final-local-owner-evidence)
 
-## Deployment preparation
+To reproduce real PostgreSQL verification, prepare the separate `zixnote-test` database and set `TEST_DATABASE_URL`, `TEST_DATABASE_HOST` and `TEST_DATABASE_NAME` privately. The suite writes and cleans up its fixtures. Verify the target before running it. [Guarded PostgreSQL setup and cleanup](docs/verification.md#isolated-postgresql-integration)
 
-The Netlify configuration builds from the repository root, publishes `frontend/dist` and rewrites `/api` traffic to the shared Express function. Verify Node.js 24 for the build and runtime. Give the function the pooled URL of a separate, sample-only production Neon database after applying the schema. Deployment and the public URL are pending. [Deployment checklist](docs/verification.md#hosted-feasibility)
+```cmd
+npm run test:integration
+```
+
+The browser acceptance procedure uses two profiles and the approved development database. [Local browser procedure](docs/verification.md#integrated-owner-acceptance)
+
+## Deployment
+
+Netlify runs `npm run build` from the npm workspace root, publishes `frontend/dist` and routes `/api` and `/api/*` to a Netlify Function that reuses Express through `serverless-http`. The adapter selects `https` and uses the host-only `__Host-zixnote-guest` cookie with `Secure`, `HttpOnly`, `SameSite=Strict` and `Path=/`. Leave `ZIXNOTE_GUEST_MODE` unset on Netlify. Set a separate pooled `DATABASE_URL` in each deploy context, using the Functions scope where available. Production uses the approved `zixnote-prod` runtime URL and the exact origin `https://zixnote.netlify.app`, which is also the fallback when `ZIXNOTE_GUEST_ORIGINS` is unset. Deploy Previews use an approved non-production runtime URL and must set `ZIXNOTE_GUEST_ORIGINS` to the actual preview HTTPS origin, with no trailing slash or path. Production migration and promotion require separate authorisation. [Deployment configuration](docs/verification.md#deployment-configuration) · [Guest release and rollback](docs/verification.md#guest-release-and-rollback)
 
 ## Development Process
 
